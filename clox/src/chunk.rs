@@ -16,6 +16,10 @@ impl Chunk {
     }
   }
 
+  pub fn get_constant(&self, index: u8) -> Value {
+    self.constants.read_value(index)
+  }
+
   pub fn free_chunk(&mut self) {
     self.code.clear();
     self.lines.clear();
@@ -27,65 +31,79 @@ impl Chunk {
     self.lines.push(line);
   }
 
-  pub fn add_constant(&mut self, value: Value) -> usize {
+  pub fn add_constant(&mut self, value: Value) -> u8 {
     self.constants.write_value_array(value)
   }
 
   pub fn disassemble_chunk(&mut self, name: &str) {
     println!("== {name} ==");
 
-    let mut offset = 0;
-    while offset < self.code.len() {
+    let mut offset = 0_u8;
+    while offset < self.code.len() as u8 {
       offset = self.disassemble_instruction(offset);
     }
   }
 
-  pub fn disassemble_instruction(&mut self, offset: usize) -> usize {
+  pub fn disassemble_instruction(&self, offset: u8) -> u8 {
     print!("{offset:04} ");
 
-    if offset > 0 && self.lines.get(offset) == self.lines.get(offset - 1) {
+    if offset > 0 && self.lines[offset as usize] == self.lines[offset as usize - 1] {
       print!("   | ");
     } else {
-      print!("{:4} ", self.lines.get(offset).unwrap_or(&0));
+      print!("{:4} ", self.lines[offset as usize]);
     }
 
-    let instruction = self.code.get(offset);
-    if let Some(&instruction) = instruction {
-      match instruction.into() {
-        OpCode::OpConstant => return self.constant_instruction("OP_CONSTANT", offset),
-        OpCode::OpReturn => return self.simple_instruction("OP_RETURN", offset),
-        OpCode::Unknown => return offset + 1,
-      }
+    match self.code[offset as usize].into() {
+      OpCode::Constant => self.constant_instruction("OP_CONSTANT", offset),
+      OpCode::Add => self.simple_instruction("OP_ADD", offset),
+      OpCode::Subtract => self.simple_instruction("OP_SUBTRACT", offset),
+      OpCode::Multiply => self.simple_instruction("OP_MULTIPLY", offset),
+      OpCode::Divide => self.simple_instruction("OP_DIVIDE", offset),
+      OpCode::Negate => self.simple_instruction("OP_NEGATE", offset),
+      OpCode::Return => self.simple_instruction("OP_RETURN", offset),
+      OpCode::Unknown => offset + 1,
     }
-
-    offset + 1
   }
 
-  pub fn constant_instruction(&mut self, name: &str, offset: usize) -> usize {
-    let constant = self.code.get(offset + 1).unwrap_or(&0);
+  pub fn constant_instruction(&self, name: &str, offset: u8) -> u8 {
+    let constant = self.code[offset as usize + 1];
     print!("{name:-16} {constant:4} '");
-    self.constants.print_value(*constant as usize);
+    self.constants.print_value(constant);
     println!("'");
     offset + 2
   }
 
-  pub fn simple_instruction(&mut self, name: &str, offset: usize) -> usize {
+  pub fn simple_instruction(&self, name: &str, offset: u8) -> u8 {
     println!("{name}");
     offset + 1
+  }
+
+  pub fn read_byte(&self, ip: u8) -> OpCode {
+    self.code[ip as usize].into()
   }
 }
 
 pub enum OpCode {
-  OpConstant,
-  OpReturn,
-  Unknown,
+  Constant,
+  Add,
+  Subtract,
+  Multiply,
+  Divide,
+  Negate,
+  Return,
+  Unknown = 255,
 }
 
 impl From<u8> for OpCode {
   fn from(value: u8) -> OpCode {
     match value {
-      0 => OpCode::OpConstant,
-      1 => OpCode::OpReturn,
+      0 => OpCode::Constant,
+      1 => OpCode::Add,
+      2 => OpCode::Subtract,
+      3 => OpCode::Multiply,
+      4 => OpCode::Divide,
+      5 => OpCode::Negate,
+      6 => OpCode::Return,
       _ => OpCode::Unknown,
     }
   }
@@ -94,21 +112,5 @@ impl From<u8> for OpCode {
 impl From<OpCode> for u8 {
   fn from(value: OpCode) -> u8 {
     value as u8
-  }
-}
-
-impl From<usize> for OpCode {
-  fn from(value: usize) -> OpCode {
-    match value {
-      0 => OpCode::OpConstant,
-      1 => OpCode::OpReturn,
-      _ => OpCode::Unknown,
-    }
-  }
-}
-
-impl From<OpCode> for usize {
-  fn from(value: OpCode) -> usize {
-    value as usize
   }
 }
