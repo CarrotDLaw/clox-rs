@@ -1,37 +1,60 @@
-use std::process::exit;
+use std::{
+  env::args,
+  fs::read_to_string,
+  io::{self, stdin, stdout, Write},
+  process::exit,
+};
 
-use clox::{chunk::*, vm::*};
+use clox::vm::*;
 
 fn main() {
+  let args = args().collect::<Vec<String>>();
   let mut vm = VM::new();
-  vm.init_vm();
 
-  let mut chunk = Chunk::new();
+  match args.len() {
+    1 => {
+      repl(&mut vm);
+    }
+    2 => {
+      run_file(&mut vm, &args[1]).ok();
+      eprintln!("Error reading file {}.", args[1]);
+      exit(74);
+    }
+    _ => {
+      eprintln!("Usage: clox [path]");
+      exit(64);
+    }
+  }
+}
 
-  let constant = chunk.add_constant(1.2);
-  chunk.write_chunk(OpCode::Constant, 123);
-  chunk.write_chunk(constant.into(), 123);
+fn repl(vm: &mut VM) {
+  loop {
+    print!("> ");
+    if stdout().flush().is_err() {
+      break;
+    }
 
-  let constant = chunk.add_constant(3.4);
-  chunk.write_chunk(OpCode::Constant, 123);
-  chunk.write_chunk(constant.into(), 123);
+    let mut line = String::new();
+    if stdin().read_line(&mut line).is_err() || line.is_empty() {
+      break;
+    }
 
-  chunk.write_chunk(OpCode::Add, 123);
+    vm.interpret(&line).ok();
+  }
+}
 
-  let constant = chunk.add_constant(5.6);
-  chunk.write_chunk(OpCode::Constant, 123);
-  chunk.write_chunk(constant.into(), 123);
+fn run_file(vm: &mut VM, path: &str) -> io::Result<()> {
+  let bytes = read_to_string(path)?;
 
-  chunk.write_chunk(OpCode::Divide, 123);
-  chunk.write_chunk(OpCode::Negate, 123);
+  if let Err(e) = vm.interpret(&bytes) {
+    if e.is_compile_error() {
+      exit(65);
+    }
 
-  chunk.write_chunk(OpCode::Return, 123);
-  
-  chunk.disassemble_chunk("test chunk");
-  vm.interpret(&chunk);
-
-  vm.free_vm();
-  chunk.free_chunk();
+    if e.is_runtime_error() {
+      exit(70);
+    }
+  }
 
   exit(0);
 }

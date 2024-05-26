@@ -1,4 +1,4 @@
-use crate::{chunk::*, value::*};
+use crate::{chunk::*, compiler::*, value::*};
 
 const STACK_MAX: u16 = 256;
 
@@ -16,16 +16,17 @@ impl VM {
     }
   }
 
-  pub fn init_vm(&mut self) {}
+  pub fn interpret(&mut self, source: &str) -> Result<(), InterpretError> {
+    let mut chunk = Chunk::new();
+    let mut compiler = Compiler::new();
+    compiler.compile(source)?;
 
-  pub fn free_vm(&mut self) {}
-
-  pub fn interpret(&mut self, chunk: &Chunk) -> InterpretResult {
     self.ip = 0;
-    self.run(chunk)
+    
+    self.run(&chunk)
   }
 
-  fn run(&mut self, chunk: &Chunk) -> InterpretResult {
+  fn run(&mut self, chunk: &Chunk) -> Result<(), InterpretError> {
     loop {
       #[cfg(feature = "debug_trace_execution")]
       {
@@ -55,7 +56,7 @@ impl VM {
         }
         OpCode::Return => {
           println!("{}", self.stack.pop().unwrap());
-          return InterpretResult::InterpretOk;
+          return Ok(());
         }
         OpCode::Unknown => todo!(),
       }
@@ -81,8 +82,25 @@ impl VM {
   }
 }
 
-pub enum InterpretResult {
-  InterpretOk,
-  InterpretCompileError,
-  InterpretRuntimeError,
+pub enum InterpretError {
+  CompileError(String),
+  RuntimeError,
+}
+
+impl InterpretError {
+  pub fn is_compile_error(&self) -> bool {
+    if let InterpretError::CompileError(_) = self {
+      return true;
+    }
+
+    false
+  }
+
+  pub fn is_runtime_error(&self) -> bool {
+    if let InterpretError::RuntimeError = self {
+      return true;
+    }
+
+    false
+  }
 }

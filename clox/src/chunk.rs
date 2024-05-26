@@ -46,7 +46,6 @@ impl Chunk {
 
   pub fn disassemble_instruction(&self, offset: u8) -> u8 {
     print!("{offset:04} ");
-
     if offset > 0 && self.lines[offset as usize] == self.lines[offset as usize - 1] {
       print!("   | ");
     } else {
