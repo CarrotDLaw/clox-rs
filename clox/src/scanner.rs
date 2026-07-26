@@ -1,5 +1,6 @@
-use crate::{token::*, vm::*};
+use crate::{token::*};
 
+#[derive(Default)]
 pub struct Scanner {
   source: Vec<char>,
   start: usize,
@@ -17,60 +18,58 @@ impl Scanner {
     }
   }
 
-  pub fn scan_token(&mut self) -> Result<Token, InterpretError> {
+  pub fn scan_token(&mut self) -> Token {
     self.skip_whitespace();
     self.start = self.current;
 
     if self.is_at_end() {
-      return Ok(self.make_token(TokenType::Eof));
+      return self.make_token(TokenType::Eof);
     }
 
     let c = self.advance();
     match c {
-      '(' => Ok(self.make_token(TokenType::LeftBracket)),
-      ')' => Ok(self.make_token(TokenType::RightBracket)),
-      '{' => Ok(self.make_token(TokenType::LeftBrace)),
-      '}' => Ok(self.make_token(TokenType::RightBrace)),
-      ',' => Ok(self.make_token(TokenType::Comma)),
-      '.' => Ok(self.make_token(TokenType::Dot)),
-      '+' => Ok(self.make_token(TokenType::Plus)),
-      '-' => Ok(self.make_token(TokenType::Minus)),
-      '*' => Ok(self.make_token(TokenType::Star)),
-      ';' => Ok(self.make_token(TokenType::Semicolon)),
+      '(' => self.make_token(TokenType::LeftBracket),
+      ')' => self.make_token(TokenType::RightBracket),
+      '{' => self.make_token(TokenType::LeftBrace),
+      '}' => self.make_token(TokenType::RightBrace),
+      ',' => self.make_token(TokenType::Comma),
+      '.' => self.make_token(TokenType::Dot),
+      '+' => self.make_token(TokenType::Plus),
+      '-' => self.make_token(TokenType::Minus),
+      '*' => self.make_token(TokenType::Star),
+      ';' => self.make_token(TokenType::Semicolon),
       '!' => {
         if self.is_match('=') {
-          Ok(self.make_token(TokenType::BangEqual))
+          self.make_token(TokenType::BangEqual)
         } else {
-          Ok(self.make_token(TokenType::Bang))
+          self.make_token(TokenType::Bang)
         }
       }
       '=' => {
         if self.is_match('=') {
-          Ok(self.make_token(TokenType::BangEqual))
+          self.make_token(TokenType::EqualEqual)
         } else {
-          Ok(self.make_token(TokenType::Bang))
+          self.make_token(TokenType::Equal)
         }
       }
       '<' => {
         if self.is_match('=') {
-          Ok(self.make_token(TokenType::LessEqual))
+          self.make_token(TokenType::LessEqual)
         } else {
-          Ok(self.make_token(TokenType::Less))
+          self.make_token(TokenType::Less)
         }
       }
       '>' => {
         if self.is_match('=') {
-          Ok(self.make_token(TokenType::GreaterEqual))
+          self.make_token(TokenType::GreaterEqual)
         } else {
-          Ok(self.make_token(TokenType::Greater))
+          self.make_token(TokenType::Greater)
         }
       }
       '"' => self.string(),
-      '0'..='9' => Ok(self.number()),
-      _ if c.is_valid_for_lox_identifier() => Ok(self.identifier()),
-      _ => Err(InterpretError::CompileError(
-        "Unexpected character.".to_string(),
-      )),
+      '0'..='9' => self.number(),
+      _ if c.is_valid_for_lox_identifier() => self.identifier(),
+      _ => self.make_error_token("Unexpected character."),
     }
   }
 
@@ -103,7 +102,7 @@ impl Scanner {
     self.make_token(TokenType::Number)
   }
 
-  fn string(&mut self) -> Result<Token, InterpretError> {
+  fn string(&mut self) -> Token {
     while self.peek() != '"' && !self.is_at_end() {
       if self.peek() == '\n' {
         self.line += 1;
@@ -112,20 +111,18 @@ impl Scanner {
     }
 
     if self.is_at_end() {
-      return Err(InterpretError::CompileError(
-        "Unterminated string.".to_string(),
-      ));
+      return self.make_error_token("Unterminated string.");
     }
 
     self.advance();
-    Ok(self.make_token(TokenType::String))
+    self.make_token(TokenType::String)
   }
 
   fn is_at_end(&self) -> bool {
     self.current == self.source.len()
   }
 
-  fn advance(&mut self) -> char {
+  pub fn advance(&mut self) -> char {
     self.current += 1;
     self.source[self.current - 1]
   }
@@ -164,6 +161,10 @@ impl Scanner {
     )
   }
 
+  fn make_error_token(&self, message: &str) -> Token {
+    Token::new(TokenType::Error, message, self.line)
+  }
+
   fn skip_whitespace(&mut self) {
     loop {
       match self.peek() {
@@ -174,13 +175,9 @@ impl Scanner {
           self.line += 1;
           self.advance();
         }
-        '/' => {
-          if self.peek_next() == '/' {
-            while self.peek() != '\n' && !self.is_at_end() {
-              self.advance();
-            }
-          } else {
-            return;
+        '/' if self.peek_next() == '/' => {
+          while self.peek() != '\n' && !self.is_at_end() {
+            self.advance();
           }
         }
         _ => return,

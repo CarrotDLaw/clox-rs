@@ -1,6 +1,6 @@
 use std::fmt;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Default, Clone)]
 pub struct Token {
   token_type: TokenType,
   lexeme: String,
@@ -12,7 +12,6 @@ impl Token {
     Token {
       token_type,
       lexeme: lexeme.to_string(),
-
       line,
     }
   }
@@ -21,16 +20,15 @@ impl Token {
     Token {
       token_type: TokenType::Eof,
       lexeme: String::new(),
-
       line,
     }
   }
 
-  pub fn get_type(&self) -> &TokenType {
-    &self.token_type
+  pub fn get_type(&self) -> TokenType {
+    self.token_type
   }
 
-  pub fn get_lexeme(&self) -> &String {
+  pub fn get_lexeme(&self) -> &str {
     &self.lexeme
   }
 
@@ -38,11 +36,11 @@ impl Token {
     self.line
   }
 
-  pub fn is_type(&self, token_type: &TokenType) -> bool {
-    self.token_type.eq(token_type)
+  pub fn is_type(&self, token_type: TokenType) -> bool {
+    self.token_type.eq(&token_type)
   }
 
-  pub fn is_types(&self, token_types: &[&TokenType]) -> bool {
+  pub fn is_types(&self, token_types: &[TokenType]) -> bool {
     for token_type in token_types {
       if self.token_type.eq(token_type) {
         return true;
@@ -59,7 +57,7 @@ impl fmt::Display for Token {
   }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub enum TokenType {
   LeftBracket,
   RightBracket,
@@ -67,23 +65,22 @@ pub enum TokenType {
   RightBrace,
   Comma,
   Dot,
-  Plus,
   Minus,
-  Star,
+  Plus,
   Semicolon,
-  Eof,
-  BangEqual,
-  Bang,
-  EqualEqual,
-  Assign,
-  LessEqual,
-  Less,
-  GreaterEqual,
-  Greater,
   Slash,
+  Star,
+  Bang,
+  BangEqual,
+  Equal,
+  EqualEqual,
+  Greater,
+  GreaterEqual,
+  Less,
+  LessEqual,
+  Identifier,
   String,
   Number,
-  Identifier,
   And,
   Class,
   Else,
@@ -101,6 +98,9 @@ pub enum TokenType {
   Var,
   While,
   Break,
+  Error,
+  #[default]
+  Eof,
 }
 
 #[cfg(test)]
@@ -110,7 +110,7 @@ mod test {
   #[test]
   fn test_token_is_type() {
     let token = Token::new(TokenType::Number, "123", 1);
-    assert!(token.is_type(&TokenType::Number));
-    assert!(!token.is_type(&TokenType::Nil));
+    assert!(token.is_type(TokenType::Number));
+    assert!(!token.is_type(TokenType::Nil));
   }
 }

@@ -1,16 +1,14 @@
 use crate::{chunk::*, compiler::*, value::*};
 
-const STACK_MAX: u16 = 256;
-
 #[derive(Default)]
-pub struct VM {
+pub struct Vm {
   ip: u8,
   stack: Vec<Value>,
 }
 
-impl VM {
-  pub fn new() -> VM {
-    VM {
+impl Vm {
+  pub fn new() -> Vm {
+    Vm {
       ip: 0,
       stack: Vec::new(),
     }
@@ -18,11 +16,10 @@ impl VM {
 
   pub fn interpret(&mut self, source: &str) -> Result<(), InterpretError> {
     let mut chunk = Chunk::new();
-    let mut compiler = Compiler::new();
+    let mut compiler = Compiler::new(&mut chunk);
     compiler.compile(source)?;
 
     self.ip = 0;
-    
     self.run(&chunk)
   }
 
@@ -44,18 +41,18 @@ impl VM {
         OpCode::Constant => {
           let constant = self.read_constant(chunk);
           self.stack.push(constant);
-          println!("{constant}");
         }
         OpCode::Add => self.binary_op(|a, b| a + b),
         OpCode::Subtract => self.binary_op(|a, b| a - b),
         OpCode::Multiply => self.binary_op(|a, b| a * b),
         OpCode::Divide => self.binary_op(|a, b| a / b),
         OpCode::Negate => {
-          let value = -self.stack.pop().unwrap();
-          self.stack.push(value);
+          if let Some(top) = self.stack.last_mut() {
+            *top = -*top;
+          }
         }
         OpCode::Return => {
-          println!("{}", self.stack.pop().unwrap());
+          self.stack.pop();
           return Ok(());
         }
         OpCode::Unknown => todo!(),
@@ -83,13 +80,13 @@ impl VM {
 }
 
 pub enum InterpretError {
-  CompileError(String),
+  CompileError,
   RuntimeError,
 }
 
 impl InterpretError {
   pub fn is_compile_error(&self) -> bool {
-    if let InterpretError::CompileError(_) = self {
+    if let &InterpretError::CompileError = self {
       return true;
     }
 
@@ -97,7 +94,7 @@ impl InterpretError {
   }
 
   pub fn is_runtime_error(&self) -> bool {
-    if let InterpretError::RuntimeError = self {
+    if let &InterpretError::RuntimeError = self {
       return true;
     }
 

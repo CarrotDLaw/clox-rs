@@ -1,3 +1,5 @@
+use std::num::TryFromIntError;
+
 use crate::value::*;
 
 #[derive(Default)]
@@ -26,13 +28,14 @@ impl Chunk {
     self.constants.free_value_array();
   }
 
-  pub fn write_chunk(&mut self, byte: OpCode, line: usize) {
-    self.code.push(byte.into());
+  pub fn write_chunk(&mut self, byte: u8, line: usize) {
+    self.code.push(byte);
     self.lines.push(line);
   }
 
-  pub fn add_constant(&mut self, value: Value) -> u8 {
-    self.constants.write_value_array(value)
+  pub fn add_constant(&mut self, value: Value) -> Result<u8, TryFromIntError> {
+    let count = self.constants.write_value_array(value);
+    u8::try_from(count)
   }
 
   pub fn disassemble_chunk(&mut self, name: &str) {

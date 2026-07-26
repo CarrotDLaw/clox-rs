@@ -10,9 +10,10 @@ impl ValueArray {
     ValueArray { values: Vec::new() }
   }
 
-  pub fn write_value_array(&mut self, value: Value) -> u8 {
+  pub fn write_value_array(&mut self, value: Value) -> usize {
+    let count = self.values.len();
     self.values.push(value);
-    self.values.len() as u8 - 1
+    count
   }
 
   pub fn free_value_array(&mut self) {

@@ -9,7 +9,7 @@ use clox::vm::*;
 
 fn main() {
   let args = args().collect::<Vec<String>>();
-  let mut vm = VM::new();
+  let mut vm = Vm::new();
 
   match args.len() {
     1 => {
@@ -27,7 +27,7 @@ fn main() {
   }
 }
 
-fn repl(vm: &mut VM) {
+fn repl(vm: &mut Vm) {
   loop {
     print!("> ");
     if stdout().flush().is_err() {
@@ -43,7 +43,7 @@ fn repl(vm: &mut VM) {
   }
 }
 
-fn run_file(vm: &mut VM, path: &str) -> io::Result<()> {
+fn run_file(vm: &mut Vm, path: &str) -> io::Result<()> {
   let bytes = read_to_string(path)?;
 
   if let Err(e) = vm.interpret(&bytes) {
