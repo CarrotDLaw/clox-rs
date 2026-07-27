@@ -63,7 +63,10 @@ impl Chunk {
       OpCode::Divide => self.simple_instruction("OP_DIVIDE", offset),
       OpCode::Negate => self.simple_instruction("OP_NEGATE", offset),
       OpCode::Return => self.simple_instruction("OP_RETURN", offset),
-      OpCode::Unknown => offset + 1,
+      OpCode::Unknown => {
+        eprintln!("Unknown opcode {}", self.code[offset as usize]);
+        offset + 1
+      }
     }
   }
 

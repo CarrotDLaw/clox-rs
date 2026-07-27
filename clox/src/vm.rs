@@ -55,7 +55,7 @@ impl Vm {
           self.stack.pop();
           return Ok(());
         }
-        OpCode::Unknown => todo!(),
+        _ => (),
       }
     }
   }
