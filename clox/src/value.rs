@@ -1,4 +1,83 @@
-pub type Value = f64;
+use std::{fmt, ops};
+
+#[derive(Clone, Copy)]
+pub enum Value {
+  Boolean(bool),
+  Number(f64),
+  Nil,
+}
+
+impl Value {
+  pub fn is_number(&self) -> bool {
+    matches!(self, Self::Number(_))
+  }
+}
+
+impl fmt::Display for Value {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    match self {
+      Value::Boolean(b) => write!(f, "{b}"),
+      Value::Number(n) => write!(f, "{n}"),
+      Value::Nil => write!(f, "nil"),
+    }
+  }
+}
+
+impl ops::Add for Value {
+  type Output = Self;
+
+  fn add(self, rhs: Self) -> Self::Output {
+    match (self, rhs) {
+      (Self::Number(a), Self::Number(b)) => Self::Number(a + b),
+      _ => unreachable!(),
+    }
+  }
+}
+
+impl ops::Sub for Value {
+  type Output = Self;
+
+  fn sub(self, rhs: Self) -> Self::Output {
+    match (self, rhs) {
+      (Self::Number(a), Self::Number(b)) => Self::Number(a - b),
+      _ => unreachable!(),
+    }
+  }
+}
+
+impl ops::Mul for Value {
+  type Output = Self;
+
+  fn mul(self, rhs: Self) -> Self::Output {
+    match (self, rhs) {
+      (Self::Number(a), Self::Number(b)) => Self::Number(a * b),
+      _ => unreachable!(),
+    }
+  }
+}
+
+impl ops::Div for Value {
+  type Output = Self;
+
+  fn div(self, rhs: Self) -> Self::Output {
+    match (self, rhs) {
+      (Self::Number(a), Self::Number(b)) => Self::Number(a / b),
+      _ => unreachable!(),
+    }
+  }
+}
+
+impl ops::Neg for Value {
+  type Output = Self;
+
+  fn neg(self) -> Self::Output {
+    match self {
+      Self::Number(n) => Self::Number(-n),
+      // Self::Boolean(b) => Self::Boolean(!b),
+      _ => unreachable!(),
+    }
+  }
+}
 
 #[derive(Default)]
 pub struct ValueArray {
@@ -6,8 +85,8 @@ pub struct ValueArray {
 }
 
 impl ValueArray {
-  pub fn new() -> ValueArray {
-    ValueArray { values: Vec::new() }
+  pub fn new() -> Self {
+    Self { values: Vec::new() }
   }
 
   pub fn write_value_array(&mut self, value: Value) -> usize {

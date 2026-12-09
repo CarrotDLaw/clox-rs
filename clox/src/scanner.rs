@@ -1,4 +1,4 @@
-use crate::{token::*};
+use crate::token::*;
 
 #[derive(Default)]
 pub struct Scanner {
@@ -9,8 +9,8 @@ pub struct Scanner {
 }
 
 impl Scanner {
-  pub fn new(source: &str) -> Scanner {
-    Scanner {
+  pub fn new(source: &str) -> Self {
+    Self {
       source: source.chars().collect(),
       start: 0,
       current: 0,

@@ -8,8 +8,8 @@ struct Parser {
 }
 
 impl Parser {
-  pub fn default() -> Parser {
-    Parser {
+  pub fn default() -> Self {
+    Self {
       current: Token::default(),
       previous: Token::default(),
       had_error: false,
@@ -74,8 +74,8 @@ impl ParseRule {
     prefix: Option<fn(&mut Compiler)>,
     infix: Option<fn(&mut Compiler)>,
     precedence: Precedence,
-  ) -> ParseRule {
-    ParseRule {
+  ) -> Self {
+    Self {
       prefix,
       infix,
       precedence,
@@ -91,7 +91,7 @@ pub struct Compiler<'a> {
 }
 
 impl<'a> Compiler<'a> {
-  pub fn new(chunk: &'a mut Chunk) -> Compiler<'a> {
+  pub fn new(chunk: &'a mut Chunk) -> Self {
     let mut rules = [ParseRule::new(None, None, Precedence::None); TokenType::Eof as usize + 1];
     rules[TokenType::LeftBracket as usize] =
       ParseRule::new(Some(|c| c.grouping()), None, Precedence::None);
@@ -140,7 +140,7 @@ impl<'a> Compiler<'a> {
     rules[TokenType::Error as usize] = ParseRule::new(None, None, Precedence::None);
     rules[TokenType::Eof as usize] = ParseRule::new(None, None, Precedence::None);
 
-    Compiler {
+    Self {
       scanner: Scanner::default(),
       parser: Parser::default(),
       chunk,
@@ -247,8 +247,8 @@ impl<'a> Compiler<'a> {
   }
 
   fn number(&mut self) {
-    let value = self.parser.previous.get_lexeme().parse::<Value>().unwrap();
-    self.emit_constant(value);
+    let value = self.parser.previous.get_lexeme().parse::<f64>().unwrap();
+    self.emit_constant(Value::Number(value));
   }
 
   fn unary(&mut self) {

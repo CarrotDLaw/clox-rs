@@ -4,13 +4,15 @@ use crate::{chunk::*, compiler::*, value::*};
 pub struct Vm {
   ip: u8,
   stack: Vec<Value>,
+  chunk: Chunk,
 }
 
 impl Vm {
-  pub fn new() -> Vm {
-    Vm {
+  pub fn new() -> Self {
+    Self {
       ip: 0,
       stack: Vec::new(),
+      chunk: Chunk::new(),
     }
   }
 
@@ -20,10 +22,11 @@ impl Vm {
     compiler.compile(source)?;
 
     self.ip = 0;
-    self.run(&chunk)
+    self.chunk = chunk;
+    self.run()
   }
 
-  fn run(&mut self, chunk: &Chunk) -> Result<(), InterpretError> {
+  fn run(&mut self) -> Result<(), InterpretError> {
     loop {
       #[cfg(feature = "debug_trace_execution")]
       {
@@ -32,27 +35,30 @@ impl Vm {
           print!("[ {slot} ]");
         }
         println!();
-        chunk.disassemble_instruction(self.ip);
+        self.chunk.disassemble_instruction(self.ip);
       }
 
-      let instruction = self.read_byte(chunk);
+      let instruction = self.read_byte();
 
       match instruction {
         OpCode::Constant => {
-          let constant = self.read_constant(chunk);
+          let constant = self.read_constant();
           self.stack.push(constant);
         }
-        OpCode::Add => self.binary_op(|a, b| a + b),
-        OpCode::Subtract => self.binary_op(|a, b| a - b),
-        OpCode::Multiply => self.binary_op(|a, b| a * b),
-        OpCode::Divide => self.binary_op(|a, b| a / b),
+        OpCode::Add => self.binary_op(|a, b| a + b)?,
+        OpCode::Subtract => self.binary_op(|a, b| a - b)?,
+        OpCode::Multiply => self.binary_op(|a, b| a * b)?,
+        OpCode::Divide => self.binary_op(|a, b| a / b)?,
         OpCode::Negate => {
-          if let Some(top) = self.stack.last_mut() {
-            *top = -*top;
+          if !self.peek(0).is_number() {
+            return self.runtime_error(&"Operand must be a number.");
           }
+
+          let v = self.pop();
+          self.stack.push(-v);
         }
         OpCode::Return => {
-          self.stack.pop();
+          self.pop();
           return Ok(());
         }
         _ => (),
@@ -60,22 +66,50 @@ impl Vm {
     }
   }
 
-  fn binary_op(&mut self, operation: fn(a: Value, b: Value) -> Value) {
-    let b = self.stack.pop().unwrap();
-    let a = self.stack.pop().unwrap();
-    self.stack.push(operation(a, b));
+  fn pop(&mut self) -> Value {
+    self.stack.pop().unwrap()
   }
 
-  fn read_byte(&mut self, chunk: &Chunk) -> OpCode {
-    let byte = chunk.read_byte(self.ip);
+  fn peek(&self, distance: usize) -> Value {
+    self.stack[self.stack.len() - distance - 1]
+  }
+
+  fn reset_stack(&mut self) {
+    self.stack.clear();
+  }
+
+  fn binary_op(
+    &mut self,
+    operation: fn(a: Value, b: Value) -> Value,
+  ) -> Result<(), InterpretError> {
+    if !self.peek(0).is_number() || !self.peek(0).is_number() {
+      return self.runtime_error(&"Operands must be numbers.");
+    }
+
+    let b = self.pop();
+    let a = self.pop();
+    self.stack.push(operation(a, b));
+    Ok(())
+  }
+
+  fn read_byte(&mut self) -> OpCode {
+    let byte = self.chunk.read_byte(self.ip);
     self.ip += 1;
     byte
   }
 
-  fn read_constant(&mut self, chunk: &Chunk) -> Value {
-    let index = chunk.read_byte(self.ip) as u8;
+  fn read_constant(&mut self) -> Value {
+    let index = self.chunk.read_byte(self.ip) as u8;
     self.ip += 1;
-    chunk.get_constant(index)
+    self.chunk.get_constant(index)
+  }
+
+  fn runtime_error<T: ToString>(&mut self, err_msg: &T) -> Result<(), InterpretError> {
+    let line = self.chunk.get_line(self.ip - 1);
+    eprintln!("{}", err_msg.to_string());
+    eprintln!("[line {line}] in script");
+    self.reset_stack();
+    Err(InterpretError::RuntimeError)
   }
 }
 
@@ -86,7 +120,7 @@ pub enum InterpretError {
 
 impl InterpretError {
   pub fn is_compile_error(&self) -> bool {
-    if let &InterpretError::CompileError = self {
+    if let &Self::CompileError = self {
       return true;
     }
 
@@ -94,7 +128,7 @@ impl InterpretError {
   }
 
   pub fn is_runtime_error(&self) -> bool {
-    if let &InterpretError::RuntimeError = self {
+    if let &Self::RuntimeError = self {
       return true;
     }
 

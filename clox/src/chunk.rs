@@ -10,12 +10,16 @@ pub struct Chunk {
 }
 
 impl Chunk {
-  pub fn new() -> Chunk {
-    Chunk {
+  pub fn new() -> Self {
+    Self {
       code: Vec::new(),
       lines: Vec::new(),
       constants: ValueArray::new(),
     }
+  }
+
+  pub fn get_line(&self, ip: u8) -> usize {
+    self.lines[ip as usize]
   }
 
   pub fn get_constant(&self, index: u8) -> Value {

@@ -8,16 +8,16 @@ pub struct Token {
 }
 
 impl Token {
-  pub fn new(token_type: TokenType, lexeme: &str, line: usize) -> Token {
-    Token {
+  pub fn new(token_type: TokenType, lexeme: &str, line: usize) -> Self {
+    Self {
       token_type,
       lexeme: lexeme.to_string(),
       line,
     }
   }
 
-  pub fn new_eof(line: usize) -> Token {
-    Token {
+  pub fn new_eof(line: usize) -> Self {
+    Self {
       token_type: TokenType::Eof,
       lexeme: String::new(),
       line,
