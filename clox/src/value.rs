@@ -1,6 +1,6 @@
 use std::{fmt, ops};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
 pub enum Value {
   Boolean(bool),
   Number(f64),
@@ -10,6 +10,10 @@ pub enum Value {
 impl Value {
   pub fn is_number(&self) -> bool {
     matches!(self, Self::Number(_))
+  }
+
+  pub fn is_falsy(&self) -> bool {
+    matches!(self, Self::Nil | Self::Boolean(false))
   }
 }
 
@@ -73,7 +77,6 @@ impl ops::Neg for Value {
   fn neg(self) -> Self::Output {
     match self {
       Self::Number(n) => Self::Number(-n),
-      // Self::Boolean(b) => Self::Boolean(!b),
       _ => unreachable!(),
     }
   }

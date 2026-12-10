@@ -1,7 +1,7 @@
 use std::{
   env::args,
   fs::read_to_string,
-  io::{self, stdin, stdout, Write},
+  io::{self, Write, stdin, stdout},
   process::exit,
 };
 

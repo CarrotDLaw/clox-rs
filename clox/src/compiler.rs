@@ -53,13 +53,13 @@ impl From<usize> for Precedence {
 }
 
 impl Precedence {
-  fn next(self) -> Precedence {
+  fn next(self) -> Self {
     (self as usize + 1).into()
   }
 
-  fn previous(self) -> Precedence {
-    (self as usize - 1).into()
-  }
+  // fn previous(self) -> Self {
+  //   (self as usize - 1).into()
+  // }
 }
 
 #[derive(Copy, Clone)]
@@ -108,14 +108,19 @@ impl<'a> Compiler<'a> {
       ParseRule::new(None, Some(|c| c.binary()), Precedence::Factor);
     rules[TokenType::Star as usize] =
       ParseRule::new(None, Some(|c| c.binary()), Precedence::Factor);
-    rules[TokenType::Bang as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::BangEqual as usize] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::Bang as usize] = ParseRule::new(Some(|c| c.unary()), None, Precedence::None);
+    rules[TokenType::BangEqual as usize] =
+      ParseRule::new(None, Some(|c| c.binary()), Precedence::Equality);
     rules[TokenType::Equal as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::EqualEqual as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Greater as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::GreaterEqual as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Less as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::LessEqual as usize] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::EqualEqual as usize] =
+      ParseRule::new(None, Some(|c| c.binary()), Precedence::Equality);
+    rules[TokenType::Greater as usize] =
+      ParseRule::new(None, Some(|c| c.binary()), Precedence::Comparison);
+    rules[TokenType::GreaterEqual as usize] =
+      ParseRule::new(None, Some(|c| c.binary()), Precedence::Comparison);
+    rules[TokenType::Less as usize] =
+      ParseRule::new(None, Some(|c| c.binary()), Precedence::Comparison);
+    rules[TokenType::LessEqual as usize] = ParseRule::new(None, None, Precedence::Comparison);
     rules[TokenType::Identifier as usize] = ParseRule::new(None, None, Precedence::None);
     rules[TokenType::String as usize] = ParseRule::new(None, None, Precedence::None);
     rules[TokenType::Number as usize] =
@@ -123,17 +128,18 @@ impl<'a> Compiler<'a> {
     rules[TokenType::And as usize] = ParseRule::new(None, None, Precedence::None);
     rules[TokenType::Class as usize] = ParseRule::new(None, None, Precedence::None);
     rules[TokenType::Else as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::False as usize] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::False as usize] =
+      ParseRule::new(Some(|c| c.literal()), None, Precedence::None);
     rules[TokenType::For as usize] = ParseRule::new(None, None, Precedence::None);
     rules[TokenType::Fun as usize] = ParseRule::new(None, None, Precedence::None);
     rules[TokenType::If as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Nil as usize] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::Nil as usize] = ParseRule::new(Some(|c| c.literal()), None, Precedence::None);
     rules[TokenType::Or as usize] = ParseRule::new(None, None, Precedence::None);
     rules[TokenType::Print as usize] = ParseRule::new(None, None, Precedence::None);
     rules[TokenType::Return as usize] = ParseRule::new(None, None, Precedence::None);
     rules[TokenType::Super as usize] = ParseRule::new(None, None, Precedence::None);
     rules[TokenType::This as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::True as usize] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::True as usize] = ParseRule::new(Some(|c| c.literal()), None, Precedence::None);
     rules[TokenType::Var as usize] = ParseRule::new(None, None, Precedence::None);
     rules[TokenType::While as usize] = ParseRule::new(None, None, Precedence::None);
     rules[TokenType::Break as usize] = ParseRule::new(None, None, Precedence::None);
@@ -219,7 +225,10 @@ impl<'a> Compiler<'a> {
   fn end_compiler(&mut self) {
     self.emit_return();
 
-    #[cfg(feature = "debug_print_code")]
+    #[cfg(all(
+      feature = "debug_print_code",
+      not(any(debug_assertions, feature = "debug_trace_execution"))
+    ))]
     {
       if !self.parser.had_error {
         self.chunk.disassemble_chunk("code");
@@ -233,11 +242,26 @@ impl<'a> Compiler<'a> {
     self.parse_precedence(rule.precedence.next());
 
     match operator_type {
+      TokenType::BangEqual => self.emit_bytes(OpCode::Equal.into(), OpCode::Not.into()),
+      TokenType::EqualEqual => self.emit_byte(OpCode::Equal.into()),
+      TokenType::Greater => self.emit_byte(OpCode::Greater.into()),
+      TokenType::GreaterEqual => self.emit_bytes(OpCode::Less.into(), OpCode::Not.into()),
+      TokenType::Less => self.emit_byte(OpCode::Less.into()),
+      TokenType::LessEqual => self.emit_bytes(OpCode::Greater.into(), OpCode::Not.into()),
       TokenType::Plus => self.emit_byte(OpCode::Add.into()),
       TokenType::Minus => self.emit_byte(OpCode::Subtract.into()),
       TokenType::Star => self.emit_byte(OpCode::Multiply.into()),
       TokenType::Slash => self.emit_byte(OpCode::Divide.into()),
       _ => (), // unreachable
+    }
+  }
+
+  fn literal(&mut self) {
+    match self.parser.previous.get_type() {
+      TokenType::False => self.emit_byte(OpCode::False.into()),
+      TokenType::True => self.emit_byte(OpCode::True.into()),
+      TokenType::Nil => self.emit_byte(OpCode::Nil.into()),
+      _ => unreachable!(),
     }
   }
 
@@ -257,9 +281,10 @@ impl<'a> Compiler<'a> {
     // compile the operand
     self.parse_precedence(Precedence::Unary);
 
-    // emit the operator instruction
-    if operator_type == TokenType::Minus {
-      self.emit_byte(OpCode::Negate.into())
+    match operator_type {
+      TokenType::Minus => self.emit_byte(OpCode::Negate.into()),
+      TokenType::Bang => self.emit_byte(OpCode::Not.into()),
+      _ => unreachable!(),
     }
   }
 

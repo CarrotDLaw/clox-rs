@@ -28,7 +28,7 @@ impl Vm {
 
   fn run(&mut self) -> Result<(), InterpretError> {
     loop {
-      #[cfg(feature = "debug_trace_execution")]
+      #[cfg(any(debug_assertions, feature = "debug_trace_execution"))]
       {
         print!("          ");
         for slot in &self.stack {
@@ -45,10 +45,24 @@ impl Vm {
           let constant = self.read_constant();
           self.stack.push(constant);
         }
+        OpCode::Nil => self.stack.push(Value::Nil),
+        OpCode::True => self.stack.push(Value::Boolean(true)),
+        OpCode::False => self.stack.push(Value::Boolean(false)),
+        OpCode::Equal => {
+          let a = self.pop();
+          let b = self.pop();
+          self.stack.push(Value::Boolean(a == b));
+        }
+        OpCode::Greater => self.binary_op(|a, b| Value::Boolean(a > b))?,
+        OpCode::Less => self.binary_op(|a, b| Value::Boolean(a < b))?,
         OpCode::Add => self.binary_op(|a, b| a + b)?,
         OpCode::Subtract => self.binary_op(|a, b| a - b)?,
         OpCode::Multiply => self.binary_op(|a, b| a * b)?,
         OpCode::Divide => self.binary_op(|a, b| a / b)?,
+        OpCode::Not => {
+          let v = self.pop();
+          self.stack.push(Value::Boolean(v.is_falsy()));
+        }
         OpCode::Negate => {
           if !self.peek(0).is_number() {
             return self.runtime_error(&"Operand must be a number.");
@@ -58,10 +72,9 @@ impl Vm {
           self.stack.push(-v);
         }
         OpCode::Return => {
-          self.pop();
+          println!("{}", self.pop());
           return Ok(());
         }
-        _ => (),
       }
     }
   }

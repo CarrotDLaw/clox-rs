@@ -1,11 +1,11 @@
 [package]
 name = "clox"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 
 [dependencies]
 
 [features]
 debug_trace_execution = []
 debug_print_code = []
-default = ["debug_print_code", "debug_trace_execution"]
+default = ["debug_print_code"]

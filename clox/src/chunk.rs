@@ -42,6 +42,17 @@ impl Chunk {
     u8::try_from(count)
   }
 
+  pub fn read_byte(&self, ip: u8) -> OpCode {
+    self.code[ip as usize].into()
+  }
+}
+
+#[cfg(any(
+  debug_assertions,
+  feature = "debug_trace_execution",
+  feature = "debug_print_code"
+))]
+impl Chunk {
   pub fn disassemble_chunk(&mut self, name: &str) {
     println!("== {name} ==");
 
@@ -61,16 +72,19 @@ impl Chunk {
 
     match self.code[offset as usize].into() {
       OpCode::Constant => self.constant_instruction("OP_CONSTANT", offset),
+      OpCode::Nil => self.simple_instruction("OP_NIL", offset),
+      OpCode::True => self.simple_instruction("OP_TRUE", offset),
+      OpCode::False => self.simple_instruction("OP_FALSE", offset),
+      OpCode::Equal => self.simple_instruction("OP_EQUAL", offset),
+      OpCode::Greater => self.simple_instruction("OP_GREATER", offset),
+      OpCode::Less => self.simple_instruction("OP_LESS", offset),
       OpCode::Add => self.simple_instruction("OP_ADD", offset),
       OpCode::Subtract => self.simple_instruction("OP_SUBTRACT", offset),
       OpCode::Multiply => self.simple_instruction("OP_MULTIPLY", offset),
       OpCode::Divide => self.simple_instruction("OP_DIVIDE", offset),
+      OpCode::Not => self.simple_instruction("OP_NOT", offset),
       OpCode::Negate => self.simple_instruction("OP_NEGATE", offset),
       OpCode::Return => self.simple_instruction("OP_RETURN", offset),
-      OpCode::Unknown => {
-        eprintln!("Unknown opcode {}", self.code[offset as usize]);
-        offset + 1
-      }
     }
   }
 
@@ -86,36 +100,40 @@ impl Chunk {
     println!("{name}");
     offset + 1
   }
-
-  pub fn read_byte(&self, ip: u8) -> OpCode {
-    self.code[ip as usize].into()
-  }
 }
 
-pub enum OpCode {
+macro_rules! define_opcodes {
+  ($($variant:ident),* $(,)?) => {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    #[repr(u8)]
+    pub enum OpCode {
+      $($variant),*
+    }
+
+    impl From<u8> for OpCode {
+      fn from(value: u8) -> Self {
+        const VARIANTS: &[OpCode] = &[$(OpCode::$variant),*];
+        VARIANTS[value as usize]
+      }
+    }
+  };
+}
+
+define_opcodes! {
   Constant,
+  Nil,
+  True,
+  False,
+  Equal,
+  Greater,
+  Less,
   Add,
   Subtract,
   Multiply,
   Divide,
+  Not,
   Negate,
   Return,
-  Unknown = 255,
-}
-
-impl From<u8> for OpCode {
-  fn from(value: u8) -> OpCode {
-    match value {
-      0 => OpCode::Constant,
-      1 => OpCode::Add,
-      2 => OpCode::Subtract,
-      3 => OpCode::Multiply,
-      4 => OpCode::Divide,
-      5 => OpCode::Negate,
-      6 => OpCode::Return,
-      _ => OpCode::Unknown,
-    }
-  }
 }
 
 impl From<OpCode> for u8 {
