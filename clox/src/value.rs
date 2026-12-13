@@ -1,6 +1,6 @@
 use std::{fmt, ops, rc::Rc};
 
-#[derive(Clone, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, PartialEq, PartialOrd)]
 pub enum Value {
   Boolean(bool),
   Number(f64),

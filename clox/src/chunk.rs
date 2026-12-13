@@ -47,6 +47,23 @@ impl Chunk {
   }
 }
 
+#[cfg(test)]
+impl Chunk {
+  pub fn emit_constant(&mut self, val: Value, line: usize) -> &mut Self {
+    let idx = self
+      .add_constant(val)
+      .expect("Too many constants in test chunk");
+    self.write_chunk(OpCode::Constant as u8, line);
+    self.write_chunk(idx, line);
+    self
+  }
+
+  pub fn emit_op(&mut self, op: OpCode, line: usize) -> &mut Self {
+    self.write_chunk(op as u8, line);
+    self
+  }
+}
+
 #[cfg(any(
   debug_assertions,
   feature = "debug_trace_execution",

@@ -1,3 +1,5 @@
+use std::fmt;
+
 use crate::{chunk::*, compiler::*, value::*};
 
 #[derive(Default)]
@@ -16,17 +18,21 @@ impl Vm {
     }
   }
 
-  pub fn interpret(&mut self, source: &str) -> Result<(), InterpretError> {
+  pub fn interpret(&mut self, source: &str) -> Result<Value, InterpretError> {
     let mut chunk = Chunk::new();
     let mut compiler = Compiler::new(&mut chunk);
     compiler.compile(source)?;
 
+    self.run_chunk(chunk)
+  }
+
+  fn run_chunk(&mut self, chunk: Chunk) -> Result<Value, InterpretError> {
     self.ip = 0;
     self.chunk = chunk;
     self.run()
   }
 
-  fn run(&mut self) -> Result<(), InterpretError> {
+  fn run(&mut self) -> Result<Value, InterpretError> {
     loop {
       #[cfg(any(debug_assertions, feature = "debug_trace_execution"))]
       {
@@ -55,7 +61,16 @@ impl Vm {
         }
         OpCode::Greater => self.binary_op(|a, b| Value::Boolean(a > b))?,
         OpCode::Less => self.binary_op(|a, b| Value::Boolean(a < b))?,
-        OpCode::Add => self.binary_op(|a, b| a + b)?,
+        OpCode::Add => match (self.peek(1), self.peek(0)) {
+          (Value::Number(_), Value::Number(_)) | (Value::String(_), Value::String(_)) => {
+            let b = self.pop();
+            let a = self.pop();
+            self.stack.push(a + b);
+          }
+          _ => {
+            return Err(self.runtime_error("Operands must be two numbers or two strings."));
+          }
+        },
         OpCode::Subtract => self.binary_op(|a, b| a - b)?,
         OpCode::Multiply => self.binary_op(|a, b| a * b)?,
         OpCode::Divide => self.binary_op(|a, b| a / b)?,
@@ -65,15 +80,16 @@ impl Vm {
         }
         OpCode::Negate => {
           if !self.peek(0).is_number() {
-            return self.runtime_error(&"Operand must be a number.");
+            return Err(self.runtime_error(&"Operand must be a number."));
           }
 
           let v = self.pop();
           self.stack.push(-v);
         }
         OpCode::Return => {
-          println!("{}", self.pop());
-          return Ok(());
+          let v = self.pop();
+          println!("{}", v);
+          return Ok(v);
         }
       }
     }
@@ -95,10 +111,8 @@ impl Vm {
     &mut self,
     operation: fn(a: Value, b: Value) -> Value,
   ) -> Result<(), InterpretError> {
-    if !(self.peek(0).is_number() && self.peek(1).is_number())
-      && !(self.peek(0).is_string() && self.peek(1).is_string())
-    {
-      return self.runtime_error(&"Operands must be two numbers or two strings");
+    if !self.peek(0).is_number() || !self.peek(1).is_number() {
+      return Err(self.runtime_error(&"Operands must be two numbers."));
     }
 
     let b = self.pop();
@@ -119,15 +133,17 @@ impl Vm {
     self.chunk.get_constant(index)
   }
 
-  fn runtime_error<T: ToString>(&mut self, err_msg: &T) -> Result<(), InterpretError> {
+  fn runtime_error<T: fmt::Display>(&mut self, err_msg: T) -> InterpretError {
     let line = self.chunk.get_line(self.ip - 1);
-    eprintln!("{}", err_msg.to_string());
+    eprintln!("{}", err_msg);
     eprintln!("[line {line}] in script");
     self.reset_stack();
-    Err(InterpretError::RuntimeError)
+
+    InterpretError::RuntimeError
   }
 }
 
+#[derive(Debug, PartialEq)]
 pub enum InterpretError {
   CompileError,
   RuntimeError,
@@ -148,5 +164,422 @@ impl InterpretError {
     }
 
     false
+  }
+}
+
+#[cfg(test)]
+mod test {
+  use super::*;
+
+  #[test]
+  fn test_vm_negate_and_add() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::Number(10.0), 1)
+      .emit_op(OpCode::Negate, 1)
+      .emit_constant(Value::Number(4.0), 1)
+      .emit_op(OpCode::Add, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Number(-6.0)));
+  }
+
+  #[test]
+  fn test_vm_add() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::Number(1.5), 1)
+      .emit_constant(Value::Number(2.5), 1)
+      .emit_op(OpCode::Add, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Number(4.0)));
+  }
+
+  #[test]
+  fn test_vm_multiply() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::Number(3.0), 1)
+      .emit_constant(Value::Number(4.0), 1)
+      .emit_op(OpCode::Multiply, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Number(12.0)));
+  }
+
+  #[test]
+  fn test_vm_subtract() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::Number(10.0), 1)
+      .emit_constant(Value::Number(3.0), 1)
+      .emit_op(OpCode::Subtract, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Number(7.0)));
+  }
+
+  #[test]
+  fn test_vm_divide() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::Number(15.0), 1)
+      .emit_constant(Value::Number(3.0), 1)
+      .emit_op(OpCode::Divide, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Number(5.0)));
+  }
+
+  #[test]
+  fn test_vm_not_bool() {
+    // `!true`
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_op(OpCode::True, 1)
+      .emit_op(OpCode::Not, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(false)));
+  }
+
+  #[test]
+  fn test_vm_not_nil() {
+    // `!nil`
+    // nil is falsy in lox
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_op(OpCode::Nil, 1)
+      .emit_op(OpCode::Not, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(true)));
+  }
+
+  #[test]
+  fn test_vm_bool_equal_true() {
+    // `true == true`
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_op(OpCode::True, 1)
+      .emit_op(OpCode::True, 1)
+      .emit_op(OpCode::Equal, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(true)));
+  }
+
+  #[test]
+  fn test_vm_bool_equal_false() {
+    // `true == false`
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_op(OpCode::True, 1)
+      .emit_op(OpCode::False, 1)
+      .emit_op(OpCode::Equal, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(false)));
+  }
+
+  #[test]
+  fn test_vm_bool_not_equal() {
+    // `true != false`
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_op(OpCode::True, 1)
+      .emit_op(OpCode::False, 1)
+      .emit_op(OpCode::Equal, 1)
+      .emit_op(OpCode::Not, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(true)));
+  }
+
+  #[test]
+  fn test_vm_cross_type_equal() {
+    // `1.0 == true`
+    // different types in lox are never equal
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::Number(1.0), 1)
+      .emit_op(OpCode::True, 1)
+      .emit_op(OpCode::Equal, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(false)));
+  }
+
+  #[test]
+  fn test_vm_comparisons() {
+    // `!(5 - 4 > 3 * 2 == !nil)`
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::Number(5.0), 1)
+      .emit_constant(Value::Number(4.0), 1)
+      .emit_op(OpCode::Subtract, 1)
+      .emit_constant(Value::Number(3.0), 1)
+      .emit_constant(Value::Number(2.0), 1)
+      .emit_op(OpCode::Multiply, 1)
+      .emit_op(OpCode::Greater, 1)
+      .emit_op(OpCode::Nil, 1)
+      .emit_op(OpCode::Not, 1)
+      .emit_op(OpCode::Equal, 1)
+      .emit_op(OpCode::Not, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(true)));
+  }
+
+  #[test]
+  fn test_vm_number_greater() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::Number(5.0), 1)
+      .emit_constant(Value::Number(3.0), 1)
+      .emit_op(OpCode::Greater, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(true)));
+  }
+
+  #[test]
+  fn test_vm_number_less() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::Number(3.0), 1)
+      .emit_constant(Value::Number(5.0), 1)
+      .emit_op(OpCode::Less, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(true)));
+  }
+
+  #[test]
+  fn test_vm_number_greater_equal() {
+    // `5 >= 5` compiles to `!(5 < 5)` -> `Less` followed by `Not`
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::Number(5.0), 1)
+      .emit_constant(Value::Number(5.0), 1)
+      .emit_op(OpCode::Less, 1)
+      .emit_op(OpCode::Not, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(true)));
+  }
+
+  #[test]
+  fn test_vm_number_less_equal() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::Number(5.0), 1)
+      .emit_constant(Value::Number(3.0), 1)
+      .emit_op(OpCode::Greater, 1)
+      .emit_op(OpCode::Not, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(false)));
+  }
+
+  #[test]
+  fn test_vm_number_equal() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::Number(42.0), 1)
+      .emit_constant(Value::Number(42.0), 1)
+      .emit_op(OpCode::Equal, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(true)));
+  }
+
+  #[test]
+  fn test_vm_number_not_equal() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::Number(42.0), 1)
+      .emit_constant(Value::Number(40.0), 1)
+      .emit_op(OpCode::Equal, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(false)));
+  }
+
+  #[test]
+  fn test_vm_string_concatenation() {
+    // `"hello, " + "world!"
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::String("hello, ".into()), 1)
+      .emit_constant(Value::String("world!".into()), 1)
+      .emit_op(OpCode::Add, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(
+      vm.run_chunk(chunk),
+      Ok(Value::String("hello, world!".into()))
+    );
+  }
+
+  #[test]
+  fn test_vm_err_negate_bool() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_op(OpCode::True, 1)
+      .emit_op(OpCode::Negate, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+  }
+
+  #[test]
+  fn test_vm_err_negate_nil() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_op(OpCode::Nil, 1)
+      .emit_op(OpCode::Negate, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+  }
+
+  #[test]
+  fn test_vm_err_negate_string() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::String("hello".into()), 1)
+      .emit_op(OpCode::Negate, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+  }
+
+  #[test]
+  fn test_vm_err_add_number_and_string() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::Number(1.0), 1)
+      .emit_constant(Value::String("a".into()), 1)
+      .emit_op(OpCode::Add, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+  }
+
+  #[test]
+  fn test_vm_err_add_bools() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_op(OpCode::True, 1)
+      .emit_op(OpCode::False, 1)
+      .emit_op(OpCode::Add, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+  }
+
+  #[test]
+  fn test_vm_err_subtract_strings() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::String("a".into()), 1)
+      .emit_constant(Value::String("b".into()), 1)
+      .emit_op(OpCode::Subtract, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+  }
+
+  #[test]
+  fn test_vm_err_multiply_bool_and_number() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_op(OpCode::True, 1)
+      .emit_constant(Value::Number(2.0), 1)
+      .emit_op(OpCode::Multiply, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+  }
+
+  #[test]
+  fn test_vm_err_divide_nil() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::Number(10.0), 1)
+      .emit_op(OpCode::Nil, 1)
+      .emit_op(OpCode::Divide, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+  }
+
+  #[test]
+  fn test_vm_err_greater_bools() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_op(OpCode::True, 1)
+      .emit_op(OpCode::False, 1)
+      .emit_op(OpCode::Greater, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+  }
+
+  #[test]
+  fn test_vm_err_less_strings() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::String("a".into()), 1)
+      .emit_constant(Value::String("b".into()), 1)
+      .emit_op(OpCode::Less, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+  }
+
+  #[test]
+  fn test_vm_stack_cleared_on_runtime_error() {
+    let mut chunk = Chunk::new();
+    chunk
+      .emit_constant(Value::Number(99.0), 1)
+      .emit_op(OpCode::True, 1)
+      .emit_op(OpCode::Negate, 1)
+      .emit_op(OpCode::Return, 1);
+
+    let mut vm = Vm::new();
+    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+    assert!(vm.stack.is_empty());
   }
 }
