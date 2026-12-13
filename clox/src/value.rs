@@ -1,15 +1,20 @@
-use std::{fmt, ops};
+use std::{fmt, ops, rc::Rc};
 
-#[derive(Clone, Copy, PartialEq, PartialOrd)]
+#[derive(Clone, PartialEq, PartialOrd)]
 pub enum Value {
   Boolean(bool),
   Number(f64),
+  String(Rc<str>),
   Nil,
 }
 
 impl Value {
   pub fn is_number(&self) -> bool {
     matches!(self, Self::Number(_))
+  }
+
+  pub fn is_string(&self) -> bool {
+    matches!(self, Self::String(_))
   }
 
   pub fn is_falsy(&self) -> bool {
@@ -22,6 +27,7 @@ impl fmt::Display for Value {
     match self {
       Value::Boolean(b) => write!(f, "{b}"),
       Value::Number(n) => write!(f, "{n}"),
+      Value::String(s) => write!(f, "{s}"),
       Value::Nil => write!(f, "nil"),
     }
   }
@@ -33,6 +39,7 @@ impl ops::Add for Value {
   fn add(self, rhs: Self) -> Self::Output {
     match (self, rhs) {
       (Self::Number(a), Self::Number(b)) => Self::Number(a + b),
+      (Self::String(a), Self::String(b)) => Self::String(format!("{a}{b}").into()),
       _ => unreachable!(),
     }
   }
@@ -106,7 +113,7 @@ impl ValueArray {
     print!("{}", self.values[index as usize]);
   }
 
-  pub fn read_value(&self, index: u8) -> Value {
-    self.values[index as usize]
+  pub fn read_value(&self, index: u8) -> &Value {
+    &self.values[index as usize]
   }
 }

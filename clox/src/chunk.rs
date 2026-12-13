@@ -22,8 +22,8 @@ impl Chunk {
     self.lines[ip as usize]
   }
 
-  pub fn get_constant(&self, index: u8) -> Value {
-    self.constants.read_value(index)
+  pub fn get_constant(&self, index: u8) -> &Value {
+    &self.constants.read_value(index)
   }
 
   pub fn free_chunk(&mut self) {

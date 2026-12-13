@@ -8,7 +8,7 @@ struct Parser {
 }
 
 impl Parser {
-  pub fn default() -> Self {
+  fn default() -> Self {
     Self {
       current: Token::default(),
       previous: Token::default(),
@@ -122,7 +122,8 @@ impl<'a> Compiler<'a> {
       ParseRule::new(None, Some(|c| c.binary()), Precedence::Comparison);
     rules[TokenType::LessEqual as usize] = ParseRule::new(None, None, Precedence::Comparison);
     rules[TokenType::Identifier as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::String as usize] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::String as usize] =
+      ParseRule::new(Some(|c| c.string()), None, Precedence::None);
     rules[TokenType::Number as usize] =
       ParseRule::new(Some(|c| c.number()), None, Precedence::None);
     rules[TokenType::And as usize] = ParseRule::new(None, None, Precedence::None);
@@ -273,6 +274,13 @@ impl<'a> Compiler<'a> {
   fn number(&mut self) {
     let value = self.parser.previous.get_lexeme().parse::<f64>().unwrap();
     self.emit_constant(Value::Number(value));
+  }
+
+  fn string(&mut self) {
+    let len = self.parser.previous.get_lexeme().len();
+    self.emit_constant(Value::String(
+      self.parser.previous.get_lexeme()[1..(len - 1)].into(),
+    ));
   }
 
   fn unary(&mut self) {

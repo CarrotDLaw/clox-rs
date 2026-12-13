@@ -42,7 +42,7 @@ impl Vm {
 
       match instruction {
         OpCode::Constant => {
-          let constant = self.read_constant();
+          let constant = self.read_constant().clone();
           self.stack.push(constant);
         }
         OpCode::Nil => self.stack.push(Value::Nil),
@@ -83,8 +83,8 @@ impl Vm {
     self.stack.pop().unwrap()
   }
 
-  fn peek(&self, distance: usize) -> Value {
-    self.stack[self.stack.len() - distance - 1]
+  fn peek(&self, distance: usize) -> &Value {
+    &self.stack[self.stack.len() - distance - 1]
   }
 
   fn reset_stack(&mut self) {
@@ -95,8 +95,10 @@ impl Vm {
     &mut self,
     operation: fn(a: Value, b: Value) -> Value,
   ) -> Result<(), InterpretError> {
-    if !self.peek(0).is_number() || !self.peek(0).is_number() {
-      return self.runtime_error(&"Operands must be numbers.");
+    if !(self.peek(0).is_number() && self.peek(1).is_number())
+      && !(self.peek(0).is_string() && self.peek(1).is_string())
+    {
+      return self.runtime_error(&"Operands must be two numbers or two strings");
     }
 
     let b = self.pop();
@@ -111,7 +113,7 @@ impl Vm {
     byte
   }
 
-  fn read_constant(&mut self) -> Value {
+  fn read_constant(&mut self) -> &Value {
     let index = self.chunk.read_byte(self.ip) as u8;
     self.ip += 1;
     self.chunk.get_constant(index)
