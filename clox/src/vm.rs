@@ -54,6 +54,9 @@ impl Vm {
         OpCode::Nil => self.stack.push(Value::Nil),
         OpCode::True => self.stack.push(Value::Boolean(true)),
         OpCode::False => self.stack.push(Value::Boolean(false)),
+        OpCode::Pop => {
+          self.pop();
+        }
         OpCode::Equal => {
           let a = self.pop();
           let b = self.pop();
@@ -86,9 +89,13 @@ impl Vm {
           let v = self.pop();
           self.stack.push(-v);
         }
-        OpCode::Return => {
+        OpCode::Print => {
           let v = self.pop();
-          println!("{}", v);
+          println!("{v}");
+        }
+        OpCode::Return => {
+          // todo
+          let v = self.pop();
           return Ok(v);
         }
       }
@@ -96,7 +103,7 @@ impl Vm {
   }
 
   fn pop(&mut self) -> Value {
-    self.stack.pop().unwrap()
+    self.stack.pop().unwrap_or(Value::Nil)
   }
 
   fn peek(&self, distance: usize) -> &Value {

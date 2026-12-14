@@ -92,6 +92,7 @@ impl Chunk {
       OpCode::Nil => self.simple_instruction("OP_NIL", offset),
       OpCode::True => self.simple_instruction("OP_TRUE", offset),
       OpCode::False => self.simple_instruction("OP_FALSE", offset),
+      OpCode::Pop => self.simple_instruction("OP_POP", offset),
       OpCode::Equal => self.simple_instruction("OP_EQUAL", offset),
       OpCode::Greater => self.simple_instruction("OP_GREATER", offset),
       OpCode::Less => self.simple_instruction("OP_LESS", offset),
@@ -101,6 +102,7 @@ impl Chunk {
       OpCode::Divide => self.simple_instruction("OP_DIVIDE", offset),
       OpCode::Not => self.simple_instruction("OP_NOT", offset),
       OpCode::Negate => self.simple_instruction("OP_NEGATE", offset),
+      OpCode::Print => self.simple_instruction("OP_PRINT", offset),
       OpCode::Return => self.simple_instruction("OP_RETURN", offset),
     }
   }
@@ -141,6 +143,7 @@ define_opcodes! {
   Nil,
   True,
   False,
+  Pop,
   Equal,
   Greater,
   Less,
@@ -150,6 +153,7 @@ define_opcodes! {
   Divide,
   Not,
   Negate,
+  Print,
   Return,
 }
 

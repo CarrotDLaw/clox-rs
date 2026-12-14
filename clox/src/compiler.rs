@@ -158,7 +158,11 @@ impl<'a> Compiler<'a> {
   pub fn compile(&mut self, source: &str) -> Result<(), InterpretError> {
     self.scanner = Scanner::new(source);
     self.advance();
-    self.expression();
+
+    while !self.is_match(TokenType::Eof) {
+      self.declaration();
+    }
+
     self.consume(TokenType::Eof, "Expect end of expression.");
     self.end_compiler();
 
@@ -191,6 +195,15 @@ impl<'a> Compiler<'a> {
     }
 
     self.error_at_current(message);
+  }
+
+  fn is_match(&mut self, token_type: TokenType) -> bool {
+    if !self.parser.current.is_type(token_type) {
+      return false;
+    }
+
+    self.advance();
+    true
   }
 
   fn emit_byte(&mut self, byte: u8) {
@@ -323,6 +336,59 @@ impl<'a> Compiler<'a> {
 
   fn expression(&mut self) {
     self.parse_precedence(Precedence::Assignment);
+  }
+
+  fn expression_statement(&mut self) {
+    self.expression();
+    self.consume(TokenType::Semicolon, "Expect ';' after expression.");
+    self.emit_byte(OpCode::Pop.into());
+  }
+
+  fn print_statement(&mut self) {
+    self.expression();
+    self.consume(TokenType::Semicolon, "Expect ';' after value.");
+    self.emit_byte(OpCode::Print.into());
+  }
+
+  fn synchronise(&mut self) {
+    self.parser.panic_mode = false;
+
+    while !self.parser.current.is_type(TokenType::Eof) {
+      if self.parser.previous.is_type(TokenType::Semicolon) {
+        return;
+      }
+
+      if self.parser.current.is_types(&[
+        TokenType::Class,
+        TokenType::Fun,
+        TokenType::Var,
+        TokenType::For,
+        TokenType::If,
+        TokenType::While,
+        TokenType::Print,
+        TokenType::Return,
+      ]) {
+        return;
+      }
+
+      self.advance();
+    }
+  }
+
+  fn declaration(&mut self) {
+    self.statement();
+
+    if self.parser.panic_mode {
+      self.synchronise();
+    }
+  }
+
+  fn statement(&mut self) {
+    if self.is_match(TokenType::Print) {
+      self.print_statement();
+    } else {
+      self.expression_statement();
+    }
   }
 
   fn error_at_current(&mut self, message: &str) {
