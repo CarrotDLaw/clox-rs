@@ -64,7 +64,7 @@ impl Vm {
         }
         OpCode::Greater => self.binary_op(|a, b| Value::Boolean(a > b))?,
         OpCode::Less => self.binary_op(|a, b| Value::Boolean(a < b))?,
-        OpCode::Add => match (self.peek(1), self.peek(0)) {
+        OpCode::Add => match (self.peek(0), self.peek(1)) {
           (Value::Number(_), Value::Number(_)) | (Value::String(_), Value::String(_)) => {
             let b = self.pop();
             let a = self.pop();
@@ -94,7 +94,6 @@ impl Vm {
           println!("{v}");
         }
         OpCode::Return => {
-          // todo
           let v = self.pop();
           return Ok(v);
         }
@@ -103,7 +102,7 @@ impl Vm {
   }
 
   fn pop(&mut self) -> Value {
-    self.stack.pop().unwrap_or(Value::Nil)
+    self.stack.pop().unwrap_or(Value::Return)
   }
 
   fn peek(&self, distance: usize) -> &Value {

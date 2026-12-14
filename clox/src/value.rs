@@ -6,6 +6,7 @@ pub enum Value {
   Number(f64),
   String(Rc<str>),
   Nil,
+  Return,
 }
 
 impl Value {
@@ -23,12 +24,13 @@ impl Value {
 }
 
 impl fmt::Display for Value {
-  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
       Value::Boolean(b) => write!(f, "{b}"),
       Value::Number(n) => write!(f, "{n}"),
       Value::String(s) => write!(f, "{s}"),
       Value::Nil => write!(f, "nil"),
+      _ => Ok(()),
     }
   }
 }

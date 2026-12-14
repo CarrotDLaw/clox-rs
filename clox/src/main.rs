@@ -1,60 +1,61 @@
-use std::{
-  env::args,
-  fs::read_to_string,
-  io::{self, Write, stdin, stdout},
-  process::exit,
-};
+use std::env;
+use std::fs;
+use std::io;
+use std::io::Write as _;
+use std::process::ExitCode;
 
 use clox::vm::*;
 
-fn main() {
-  let args = args().collect::<Vec<String>>();
+fn main() -> ExitCode {
+  let args: Vec<String> = env::args().collect();
   let mut vm = Vm::new();
 
   match args.len() {
-    1 => {
-      repl(&mut vm);
-    }
-    2 => {
-      run_file(&mut vm, &args[1]).ok();
-      eprintln!("Error reading file {}.", args[1]);
-      exit(74);
-    }
+    1 => repl(&mut vm),
+    2 => run_file(&mut vm, &args[1]),
     _ => {
       eprintln!("Usage: clox [path]");
-      exit(64);
+      ExitCode::from(64)
     }
   }
 }
 
-fn repl(vm: &mut Vm) {
+fn repl(vm: &mut Vm) -> ExitCode {
   loop {
     print!("> ");
-    if stdout().flush().is_err() {
+    if io::stdout().flush().is_err() {
       break;
     }
 
     let mut line = String::new();
-    if stdin().read_line(&mut line).is_err() || line.is_empty() {
+    if io::stdin().read_line(&mut line).is_err() || line.is_empty() {
       break;
     }
 
-    vm.interpret(&line).ok();
+    let _ = vm.interpret(&line);
   }
+
+  ExitCode::SUCCESS
 }
 
-fn run_file(vm: &mut Vm, path: &str) -> io::Result<()> {
-  let bytes = read_to_string(path)?;
+fn run_file(vm: &mut Vm, path: &str) -> ExitCode {
+  let bytes = match fs::read_to_string(path) {
+    Ok(contents) => contents,
+    Err(err) => {
+      eprintln!("Error reading file {path}: {err}");
+      return ExitCode::from(74);
+    }
+  };
 
   if let Err(e) = vm.interpret(&bytes) {
     if e.is_compile_error() {
-      exit(65);
+      return ExitCode::from(65);
     }
 
     if e.is_runtime_error() {
-      exit(70);
+      return ExitCode::from(70);
     }
   }
 
-  exit(0);
+  ExitCode::SUCCESS
 }
