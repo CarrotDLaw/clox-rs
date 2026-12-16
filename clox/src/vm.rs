@@ -110,7 +110,6 @@ impl Vm {
           if !self.peek(0).is_number() {
             return Err(self.runtime_error(&"Operand must be a number."));
           }
-
           let v = self.pop();
           self.stack.push(-v);
         }
@@ -159,14 +158,14 @@ impl Vm {
   }
 
   fn read_constant(&mut self) -> &Value {
-    let index = self.chunk.read_byte(self.ip) as usize;
+    let index = self.chunk.read_byte(self.ip);
     self.ip += 1;
-    self.chunk.get_constant(index)
+    self.chunk.get_constant(index.into())
   }
 
   fn runtime_error<T: fmt::Display>(&mut self, err_msg: T) -> InterpretError {
     let line = self.chunk.get_line(self.ip - 1);
-    eprintln!("{}", err_msg);
+    eprintln!("{err_msg}");
     eprintln!("[line {line}] in script");
     self.reset_stack();
 

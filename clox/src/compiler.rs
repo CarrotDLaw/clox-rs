@@ -228,12 +228,10 @@ impl<'a> Compiler<'a> {
 
   fn make_constant(&mut self, value: Value) -> u8 {
     let constant = self.chunk.add_constant(value);
-    if constant.is_err() {
+    constant.unwrap_or_else(|_| {
       self.error("Too many constants in one chunk.");
-      return 0;
-    }
-
-    constant.unwrap()
+      0
+    })
   }
 
   fn emit_constant(&mut self, value: Value) {
@@ -271,7 +269,7 @@ impl<'a> Compiler<'a> {
       TokenType::Minus => self.emit_byte(OpCode::Subtract.into()),
       TokenType::Star => self.emit_byte(OpCode::Multiply.into()),
       TokenType::Slash => self.emit_byte(OpCode::Divide.into()),
-      _ => (), // unreachable
+      _ => unreachable!(),
     }
   }
 

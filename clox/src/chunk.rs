@@ -53,13 +53,13 @@ impl Chunk {
     let idx = self
       .add_constant(val)
       .expect("Too many constants in test chunk");
-    self.write_chunk(OpCode::Constant as u8, line);
+    self.write_chunk(OpCode::Constant.into(), line);
     self.write_chunk(idx, line);
     self
   }
 
   pub fn emit_op(&mut self, op: OpCode, line: usize) -> &mut Self {
-    self.write_chunk(op as u8, line);
+    self.write_chunk(op.into(), line);
     self
   }
 }
