@@ -18,11 +18,11 @@ impl Chunk {
     }
   }
 
-  pub fn get_line(&self, ip: u8) -> usize {
-    self.lines[ip as usize]
+  pub fn get_line(&self, ip: usize) -> usize {
+    self.lines[ip]
   }
 
-  pub fn get_constant(&self, index: u8) -> &Value {
+  pub fn get_constant(&self, index: usize) -> &Value {
     &self.constants.read_value(index)
   }
 
@@ -42,8 +42,8 @@ impl Chunk {
     u8::try_from(count)
   }
 
-  pub fn read_byte(&self, ip: u8) -> OpCode {
-    self.code[ip as usize].into()
+  pub fn read_byte(&self, ip: usize) -> u8 {
+    self.code[ip]
   }
 }
 
@@ -73,26 +73,29 @@ impl Chunk {
   pub fn disassemble_chunk(&mut self, name: &str) {
     println!("== {name} ==");
 
-    let mut offset = 0_u8;
-    while offset < self.code.len() as u8 {
+    let mut offset = 0;
+    while offset < self.code.len() {
       offset = self.disassemble_instruction(offset);
     }
   }
 
-  pub fn disassemble_instruction(&self, offset: u8) -> u8 {
+  pub fn disassemble_instruction(&self, offset: usize) -> usize {
     print!("{offset:04} ");
-    if offset > 0 && self.lines[offset as usize] == self.lines[offset as usize - 1] {
+    if offset > 0 && self.lines[offset] == self.lines[offset - 1] {
       print!("   | ");
     } else {
-      print!("{:4} ", self.lines[offset as usize]);
+      print!("{:4} ", self.lines[offset]);
     }
 
-    match self.code[offset as usize].into() {
+    match self.code[offset].into() {
       OpCode::Constant => self.constant_instruction("OP_CONSTANT", offset),
       OpCode::Nil => self.simple_instruction("OP_NIL", offset),
       OpCode::True => self.simple_instruction("OP_TRUE", offset),
       OpCode::False => self.simple_instruction("OP_FALSE", offset),
       OpCode::Pop => self.simple_instruction("OP_POP", offset),
+      OpCode::GetGlobal => self.constant_instruction("OP_GET_GLOBAL", offset),
+      OpCode::DefineGlobal => self.constant_instruction("OP_DEFINE_GLOBAL", offset),
+      OpCode::SetGlobal => self.constant_instruction("OP_SET_GLOBAL", offset),
       OpCode::Equal => self.simple_instruction("OP_EQUAL", offset),
       OpCode::Greater => self.simple_instruction("OP_GREATER", offset),
       OpCode::Less => self.simple_instruction("OP_LESS", offset),
@@ -107,15 +110,15 @@ impl Chunk {
     }
   }
 
-  pub fn constant_instruction(&self, name: &str, offset: u8) -> u8 {
-    let constant = self.code[offset as usize + 1];
+  pub fn constant_instruction(&self, name: &str, offset: usize) -> usize {
+    let constant = self.code[offset + 1];
     print!("{name:-16} {constant:4} '");
-    self.constants.print_value(constant);
+    self.constants.print_value(constant.into());
     println!("'");
     offset + 2
   }
 
-  pub fn simple_instruction(&self, name: &str, offset: u8) -> u8 {
+  pub fn simple_instruction(&self, name: &str, offset: usize) -> usize {
     println!("{name}");
     offset + 1
   }
@@ -144,6 +147,9 @@ define_opcodes! {
   True,
   False,
   Pop,
+  GetGlobal,
+  DefineGlobal,
+  SetGlobal,
   Equal,
   Greater,
   Less,
@@ -158,7 +164,7 @@ define_opcodes! {
 }
 
 impl From<OpCode> for u8 {
-  fn from(value: OpCode) -> u8 {
-    value as u8
+  fn from(value: OpCode) -> Self {
+    value as Self
   }
 }

@@ -62,19 +62,17 @@ impl Precedence {
   // }
 }
 
+type ParseFn = fn(&mut Compiler, bool);
+
 #[derive(Copy, Clone)]
 struct ParseRule {
-  prefix: Option<fn(&mut Compiler)>,
-  infix: Option<fn(&mut Compiler)>,
+  prefix: Option<ParseFn>,
+  infix: Option<ParseFn>,
   precedence: Precedence,
 }
 
 impl ParseRule {
-  fn new(
-    prefix: Option<fn(&mut Compiler)>,
-    infix: Option<fn(&mut Compiler)>,
-    precedence: Precedence,
-  ) -> Self {
+  const fn new(prefix: Option<ParseFn>, infix: Option<ParseFn>, precedence: Precedence) -> Self {
     Self {
       prefix,
       infix,
@@ -87,65 +85,72 @@ pub struct Compiler<'a> {
   scanner: Scanner,
   parser: Parser,
   chunk: &'a mut Chunk,
-  rules: [ParseRule; TokenType::Eof as usize + 1],
+  rules: [ParseRule; TokenType::Eof.idx() + 1],
 }
 
 impl<'a> Compiler<'a> {
   pub fn new(chunk: &'a mut Chunk) -> Self {
-    let mut rules = [ParseRule::new(None, None, Precedence::None); TokenType::Eof as usize + 1];
-    rules[TokenType::LeftBracket as usize] =
-      ParseRule::new(Some(|c| c.grouping()), None, Precedence::None);
-    rules[TokenType::RightBracket as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::LeftBrace as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::RightBrace as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Comma as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Dot as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Minus as usize] =
-      ParseRule::new(Some(|c| c.unary()), Some(|c| c.binary()), Precedence::Term);
-    rules[TokenType::Plus as usize] = ParseRule::new(None, Some(|c| c.binary()), Precedence::Term);
-    rules[TokenType::Semicolon as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Slash as usize] =
-      ParseRule::new(None, Some(|c| c.binary()), Precedence::Factor);
-    rules[TokenType::Star as usize] =
-      ParseRule::new(None, Some(|c| c.binary()), Precedence::Factor);
-    rules[TokenType::Bang as usize] = ParseRule::new(Some(|c| c.unary()), None, Precedence::None);
-    rules[TokenType::BangEqual as usize] =
-      ParseRule::new(None, Some(|c| c.binary()), Precedence::Equality);
-    rules[TokenType::Equal as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::EqualEqual as usize] =
-      ParseRule::new(None, Some(|c| c.binary()), Precedence::Equality);
-    rules[TokenType::Greater as usize] =
-      ParseRule::new(None, Some(|c| c.binary()), Precedence::Comparison);
-    rules[TokenType::GreaterEqual as usize] =
-      ParseRule::new(None, Some(|c| c.binary()), Precedence::Comparison);
-    rules[TokenType::Less as usize] =
-      ParseRule::new(None, Some(|c| c.binary()), Precedence::Comparison);
-    rules[TokenType::LessEqual as usize] = ParseRule::new(None, None, Precedence::Comparison);
-    rules[TokenType::Identifier as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::String as usize] =
-      ParseRule::new(Some(|c| c.string()), None, Precedence::None);
-    rules[TokenType::Number as usize] =
-      ParseRule::new(Some(|c| c.number()), None, Precedence::None);
-    rules[TokenType::And as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Class as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Else as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::False as usize] =
-      ParseRule::new(Some(|c| c.literal()), None, Precedence::None);
-    rules[TokenType::For as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Fun as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::If as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Nil as usize] = ParseRule::new(Some(|c| c.literal()), None, Precedence::None);
-    rules[TokenType::Or as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Print as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Return as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Super as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::This as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::True as usize] = ParseRule::new(Some(|c| c.literal()), None, Precedence::None);
-    rules[TokenType::Var as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::While as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Break as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Error as usize] = ParseRule::new(None, None, Precedence::None);
-    rules[TokenType::Eof as usize] = ParseRule::new(None, None, Precedence::None);
+    let mut rules = [ParseRule::new(None, None, Precedence::None); (TokenType::Eof.idx() + 1)];
+
+    rules[TokenType::LeftBracket.idx()] =
+      ParseRule::new(Some(|c, b| c.grouping(b)), None, Precedence::None);
+    rules[TokenType::RightBracket.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::LeftBrace.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::RightBrace.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::Comma.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::Dot.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::Minus.idx()] = ParseRule::new(
+      Some(|c, b| c.unary(b)),
+      Some(|c, b| c.binary(b)),
+      Precedence::Term,
+    );
+    rules[TokenType::Plus.idx()] = ParseRule::new(None, Some(|c, b| c.binary(b)), Precedence::Term);
+    rules[TokenType::Semicolon.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::Slash.idx()] =
+      ParseRule::new(None, Some(|c, b| c.binary(b)), Precedence::Factor);
+    rules[TokenType::Star.idx()] =
+      ParseRule::new(None, Some(|c, b| c.binary(b)), Precedence::Factor);
+    rules[TokenType::Bang.idx()] = ParseRule::new(Some(|c, b| c.unary(b)), None, Precedence::None);
+    rules[TokenType::BangEqual.idx()] =
+      ParseRule::new(None, Some(|c, b| c.binary(b)), Precedence::Equality);
+    rules[TokenType::Equal.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::EqualEqual.idx()] =
+      ParseRule::new(None, Some(|c, b| c.binary(b)), Precedence::Equality);
+    rules[TokenType::Greater.idx()] =
+      ParseRule::new(None, Some(|c, b| c.binary(b)), Precedence::Comparison);
+    rules[TokenType::GreaterEqual.idx()] =
+      ParseRule::new(None, Some(|c, b| c.binary(b)), Precedence::Comparison);
+    rules[TokenType::Less.idx()] =
+      ParseRule::new(None, Some(|c, b| c.binary(b)), Precedence::Comparison);
+    rules[TokenType::LessEqual.idx()] =
+      ParseRule::new(None, Some(|c, b| c.binary(b)), Precedence::Comparison);
+    rules[TokenType::Identifier.idx()] =
+      ParseRule::new(Some(|c, b| c.variable(b)), None, Precedence::None);
+    rules[TokenType::String.idx()] =
+      ParseRule::new(Some(|c, b| c.string(b)), None, Precedence::None);
+    rules[TokenType::Number.idx()] =
+      ParseRule::new(Some(|c, b| c.number(b)), None, Precedence::None);
+    rules[TokenType::And.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::Class.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::Else.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::False.idx()] =
+      ParseRule::new(Some(|c, b| c.literal(b)), None, Precedence::None);
+    rules[TokenType::For.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::Fun.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::If.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::Nil.idx()] = ParseRule::new(Some(|c, b| c.literal(b)), None, Precedence::None);
+    rules[TokenType::Or.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::Print.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::Return.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::Super.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::This.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::True.idx()] =
+      ParseRule::new(Some(|c, b| c.literal(b)), None, Precedence::None);
+    rules[TokenType::Var.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::While.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::Break.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::Error.idx()] = ParseRule::new(None, None, Precedence::None);
+    rules[TokenType::Eof.idx()] = ParseRule::new(None, None, Precedence::None);
 
     Self {
       scanner: Scanner::default(),
@@ -250,7 +255,7 @@ impl<'a> Compiler<'a> {
     }
   }
 
-  fn binary(&mut self) {
+  fn binary(&mut self, _can_assign: bool) {
     let operator_type = self.parser.previous.get_type();
     let rule = self.get_rule(operator_type);
     self.parse_precedence(rule.precedence.next());
@@ -270,7 +275,7 @@ impl<'a> Compiler<'a> {
     }
   }
 
-  fn literal(&mut self) {
+  fn literal(&mut self, _can_assign: bool) {
     match self.parser.previous.get_type() {
       TokenType::False => self.emit_byte(OpCode::False.into()),
       TokenType::True => self.emit_byte(OpCode::True.into()),
@@ -279,24 +284,39 @@ impl<'a> Compiler<'a> {
     }
   }
 
-  fn grouping(&mut self) {
+  fn grouping(&mut self, _can_assign: bool) {
     self.expression();
     self.consume(TokenType::RightBracket, "Expect ')' after expression.");
   }
 
-  fn number(&mut self) {
+  fn number(&mut self, _can_assign: bool) {
     let value = self.parser.previous.get_lexeme().parse::<f64>().unwrap();
     self.emit_constant(Value::Number(value));
   }
 
-  fn string(&mut self) {
+  fn string(&mut self, _can_assign: bool) {
     let len = self.parser.previous.get_lexeme().len();
     self.emit_constant(Value::String(
       self.parser.previous.get_lexeme()[1..(len - 1)].into(),
     ));
   }
 
-  fn unary(&mut self) {
+  fn named_variable(&mut self, name: &str, can_assign: bool) {
+    let arg = self.identifier_constant(name);
+
+    if can_assign && self.is_match(TokenType::Equal) {
+      self.expression();
+      self.emit_bytes(OpCode::SetGlobal.into(), arg);
+    } else {
+      self.emit_bytes(OpCode::GetGlobal.into(), arg);
+    }
+  }
+
+  fn variable(&mut self, can_assign: bool) {
+    self.named_variable(&self.parser.previous.get_lexeme().to_string(), can_assign);
+  }
+
+  fn unary(&mut self, _can_assign: bool) {
     let operator_type = self.parser.previous.get_type();
 
     // compile the operand
@@ -317,8 +337,9 @@ impl<'a> Compiler<'a> {
       return;
     }
 
+    let can_assign = precedence <= Precedence::Assignment;
     let prefix_rule = prefix_rule.unwrap();
-    prefix_rule(self);
+    prefix_rule(self, can_assign);
 
     while precedence <= self.get_rule(self.parser.current.get_type()).precedence {
       self.advance();
@@ -326,16 +347,51 @@ impl<'a> Compiler<'a> {
         .get_rule(self.parser.previous.get_type())
         .infix
         .unwrap();
-      infix_rule(self);
+      infix_rule(self, can_assign);
+    }
+
+    if can_assign && self.is_match(TokenType::Equal) {
+      self.error("Invalid assignment target.");
     }
   }
 
+  fn identifier_constant(&mut self, name: &str) -> u8 {
+    self.make_constant(Value::String(name.into()))
+  }
+
+  fn parse_variable(&mut self, error_message: &str) -> u8 {
+    self.consume(TokenType::Identifier, error_message);
+    let lexeme_str = self.parser.previous.get_lexeme().to_string();
+    self.identifier_constant(&lexeme_str)
+  }
+
+  fn define_variable(&mut self, global: u8) {
+    self.emit_bytes(OpCode::DefineGlobal.into(), global);
+  }
+
   fn get_rule(&self, token_type: TokenType) -> ParseRule {
-    self.rules[token_type as usize]
+    self.rules[token_type.idx()]
   }
 
   fn expression(&mut self) {
     self.parse_precedence(Precedence::Assignment);
+  }
+
+  fn var_declaration(&mut self) {
+    let global = self.parse_variable("Expect variable name.");
+
+    if self.is_match(TokenType::Equal) {
+      self.expression();
+    } else {
+      self.emit_byte(OpCode::Nil.into());
+    }
+
+    self.consume(
+      TokenType::Semicolon,
+      "Expect ';' after variable declaration.",
+    );
+
+    self.define_variable(global);
   }
 
   fn expression_statement(&mut self) {
@@ -376,7 +432,11 @@ impl<'a> Compiler<'a> {
   }
 
   fn declaration(&mut self) {
-    self.statement();
+    if self.is_match(TokenType::Var) {
+      self.var_declaration();
+    } else {
+      self.statement();
+    }
 
     if self.parser.panic_mode {
       self.synchronise();

@@ -1,12 +1,13 @@
-use std::fmt;
+use std::{collections::HashMap, fmt};
 
 use crate::{chunk::*, compiler::*, value::*};
 
 #[derive(Default)]
 pub struct Vm {
-  ip: u8,
+  ip: usize,
   stack: Vec<Value>,
   chunk: Chunk,
+  globals: HashMap<String, Value>,
 }
 
 impl Vm {
@@ -15,6 +16,7 @@ impl Vm {
       ip: 0,
       stack: Vec::new(),
       chunk: Chunk::new(),
+      globals: HashMap::new(),
     }
   }
 
@@ -44,7 +46,7 @@ impl Vm {
         self.chunk.disassemble_instruction(self.ip);
       }
 
-      let instruction = self.read_byte();
+      let instruction = self.read_byte().into();
 
       match instruction {
         OpCode::Constant => {
@@ -56,6 +58,29 @@ impl Vm {
         OpCode::False => self.stack.push(Value::Boolean(false)),
         OpCode::Pop => {
           self.pop();
+        }
+        OpCode::GetGlobal => {
+          let name = self.read_constant().to_string();
+          if let Some(v) = self.globals.get(&name) {
+            self.stack.push(v.clone());
+          } else {
+            self.runtime_error(format!("Undefined variable '{name}'."));
+            return Err(InterpretError::RuntimeError);
+          }
+        }
+        OpCode::DefineGlobal => {
+          let name = self.read_constant().to_string();
+          let value = self.pop();
+          self.globals.insert(name, value);
+        }
+        OpCode::SetGlobal => {
+          let name = self.read_constant().to_string();
+          let new_value = self.peek(0).clone();
+          if let Some(v) = self.globals.get_mut(&name) {
+            *v = new_value;
+          } else {
+            return Err(self.runtime_error(format!("Undefined variable '{name}'.")));
+          }
         }
         OpCode::Equal => {
           let a = self.pop();
@@ -118,7 +143,7 @@ impl Vm {
     operation: fn(a: Value, b: Value) -> Value,
   ) -> Result<(), InterpretError> {
     if !self.peek(0).is_number() || !self.peek(1).is_number() {
-      return Err(self.runtime_error(&"Operands must be two numbers."));
+      return Err(self.runtime_error(&"Operands must be numbers."));
     }
 
     let b = self.pop();
@@ -127,14 +152,14 @@ impl Vm {
     Ok(())
   }
 
-  fn read_byte(&mut self) -> OpCode {
+  fn read_byte(&mut self) -> u8 {
     let byte = self.chunk.read_byte(self.ip);
     self.ip += 1;
     byte
   }
 
   fn read_constant(&mut self) -> &Value {
-    let index = self.chunk.read_byte(self.ip) as u8;
+    let index = self.chunk.read_byte(self.ip) as usize;
     self.ip += 1;
     self.chunk.get_constant(index)
   }

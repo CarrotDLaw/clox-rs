@@ -111,11 +111,11 @@ impl ValueArray {
     self.values.clear();
   }
 
-  pub fn print_value(&self, index: u8) {
-    print!("{}", self.values[index as usize]);
+  pub fn print_value(&self, index: usize) {
+    print!("{}", self.values[index]);
   }
 
-  pub fn read_value(&self, index: u8) -> &Value {
-    &self.values[index as usize]
+  pub fn read_value(&self, index: usize) -> &Value {
+    &self.values[index]
   }
 }

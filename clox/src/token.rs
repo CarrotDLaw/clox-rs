@@ -103,6 +103,12 @@ pub enum TokenType {
   Eof,
 }
 
+impl TokenType {
+  pub const fn idx(self) -> usize {
+    self as usize
+  }
+}
+
 #[cfg(test)]
 mod test {
   use super::*;

@@ -37,6 +37,7 @@ impl Scanner {
       '+' => self.make_token(TokenType::Plus),
       '-' => self.make_token(TokenType::Minus),
       '*' => self.make_token(TokenType::Star),
+      '/' => self.make_token(TokenType::Slash),
       ';' => self.make_token(TokenType::Semicolon),
       '!' => {
         if self.is_match('=') {
