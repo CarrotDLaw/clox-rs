@@ -93,6 +93,8 @@ impl Chunk {
       OpCode::True => self.simple_instruction("OP_TRUE", offset),
       OpCode::False => self.simple_instruction("OP_FALSE", offset),
       OpCode::Pop => self.simple_instruction("OP_POP", offset),
+      OpCode::GetLocal => self.byte_instruction("OP_GET_LOCAL", offset),
+      OpCode::SetLocal => self.byte_instruction("OP_SET_LOCAL", offset),
       OpCode::GetGlobal => self.constant_instruction("OP_GET_GLOBAL", offset),
       OpCode::DefineGlobal => self.constant_instruction("OP_DEFINE_GLOBAL", offset),
       OpCode::SetGlobal => self.constant_instruction("OP_SET_GLOBAL", offset),
@@ -110,7 +112,7 @@ impl Chunk {
     }
   }
 
-  pub fn constant_instruction(&self, name: &str, offset: usize) -> usize {
+  fn constant_instruction(&self, name: &str, offset: usize) -> usize {
     let constant = self.code[offset + 1];
     print!("{name:-16} {constant:4} '");
     self.constants.print_value(constant.into());
@@ -118,9 +120,15 @@ impl Chunk {
     offset + 2
   }
 
-  pub fn simple_instruction(&self, name: &str, offset: usize) -> usize {
+  fn simple_instruction(&self, name: &str, offset: usize) -> usize {
     println!("{name}");
     offset + 1
+  }
+
+  fn byte_instruction(&self, name: &str, offset: usize) -> usize {
+    let slot = self.code[offset + 1];
+    print!("{name:-16} {slot:4} '");
+    offset + 2
   }
 }
 
@@ -147,6 +155,8 @@ define_opcodes! {
   True,
   False,
   Pop,
+  GetLocal,
+  SetLocal,
   GetGlobal,
   DefineGlobal,
   SetGlobal,

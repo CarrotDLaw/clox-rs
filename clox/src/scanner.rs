@@ -188,12 +188,12 @@ impl Scanner {
 }
 
 trait CheckCharacter {
-  fn is_valid_for_lox_identifier(&self) -> bool;
+  fn is_valid_for_lox_identifier(self) -> bool;
 }
 
 impl CheckCharacter for char {
-  fn is_valid_for_lox_identifier(&self) -> bool {
-    self.is_ascii_alphanumeric() || self.eq(&'_')
+  fn is_valid_for_lox_identifier(self) -> bool {
+    self.is_ascii_alphanumeric() || self == '_'
   }
 }
 

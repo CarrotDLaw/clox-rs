@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::{chunk::*, scanner::*, token::*, value::*, vm::*};
 
 struct Parser {
@@ -86,6 +88,9 @@ pub struct Compiler<'a> {
   parser: Parser,
   chunk: &'a mut Chunk,
   rules: [ParseRule; TokenType::Eof.idx() + 1],
+  string_constants: HashMap<String, u8>,
+  locals: Vec<Local>,
+  scope_depth: usize,
 }
 
 impl<'a> Compiler<'a> {
@@ -157,6 +162,9 @@ impl<'a> Compiler<'a> {
       parser: Parser::default(),
       chunk,
       rules,
+      string_constants: HashMap::new(),
+      locals: Vec::new(),
+      scope_depth: 0,
     }
   }
 
@@ -184,7 +192,7 @@ impl<'a> Compiler<'a> {
     loop {
       self.parser.current = self.scanner.scan_token();
 
-      if !self.parser.current.is_type(TokenType::Error) {
+      if !self.parser.current.has_type(TokenType::Error) {
         break;
       }
 
@@ -194,7 +202,7 @@ impl<'a> Compiler<'a> {
   }
 
   fn consume(&mut self, token_type: TokenType, message: &str) {
-    if self.parser.current.is_type(token_type) {
+    if self.parser.current.has_type(token_type) {
       self.advance();
       return;
     }
@@ -203,7 +211,7 @@ impl<'a> Compiler<'a> {
   }
 
   fn is_match(&mut self, token_type: TokenType) -> bool {
-    if !self.parser.current.is_type(token_type) {
+    if !self.parser.current.has_type(token_type) {
       return false;
     }
 
@@ -250,6 +258,24 @@ impl<'a> Compiler<'a> {
       if !self.parser.had_error {
         self.chunk.disassemble_chunk("code");
       }
+    }
+  }
+
+  fn begin_scope(&mut self) {
+    self.scope_depth += 1;
+  }
+
+  fn end_scope(&mut self) {
+    self.scope_depth -= 1;
+
+    while (self.locals.len() > 0)
+      && self
+        .locals
+        .last()
+        .is_some_and(|l| l.depth.is_some_and(|d| d > self.scope_depth))
+    {
+      self.emit_byte(OpCode::Pop.into());
+      self.locals.pop();
     }
   }
 
@@ -300,13 +326,21 @@ impl<'a> Compiler<'a> {
   }
 
   fn named_variable(&mut self, name: &str, can_assign: bool) {
-    let arg = self.identifier_constant(name);
+    let (arg, get_op, set_op) = if let Some(arg) = self.resolve_local(name) {
+      (arg, OpCode::GetLocal, OpCode::SetLocal)
+    } else {
+      (
+        self.identifier_constant(name),
+        OpCode::GetGlobal,
+        OpCode::SetGlobal,
+      )
+    };
 
     if can_assign && self.is_match(TokenType::Equal) {
       self.expression();
-      self.emit_bytes(OpCode::SetGlobal.into(), arg);
+      self.emit_bytes(set_op.into(), arg);
     } else {
-      self.emit_bytes(OpCode::GetGlobal.into(), arg);
+      self.emit_bytes(get_op.into(), arg);
     }
   }
 
@@ -354,16 +388,79 @@ impl<'a> Compiler<'a> {
   }
 
   fn identifier_constant(&mut self, name: &str) -> u8 {
-    self.make_constant(Value::String(name.into()))
+    if let Some(&v) = self.string_constants.get(name) {
+      return v;
+    }
+
+    let index = self.make_constant(Value::String(name.into()));
+    self.string_constants.insert(name.to_string(), index);
+    index
+  }
+
+  fn resolve_local(&mut self, name: &str) -> Option<u8> {
+    for (i, l) in self.locals.iter().enumerate().rev() {
+      if l.name == name {
+        if l.depth.is_none() {
+          self.error("Can't read local variable in its own initializer.");
+        }
+
+        return Some(i as u8);
+      }
+    }
+
+    None
+  }
+
+  fn add_local(&mut self, name: &str) {
+    if u8::try_from(self.scope_depth).is_err() {
+      self.error("Too many local variables in function.");
+      return;
+    }
+
+    self.locals.push(Local::new(name, None));
+  }
+
+  fn declare_variable(&mut self) {
+    if self.scope_depth == 0 {
+      return;
+    }
+
+    let name = self.parser.previous.get_lexeme().to_string();
+    if self
+      .locals
+      .iter()
+      .rev()
+      .take_while(|l| l.depth.is_none_or(|d| d >= self.scope_depth))
+      .any(|l| l.name == name)
+    {
+      self.error("Already a variable with this name in this scope.");
+    }
+
+    self.add_local(&name);
   }
 
   fn parse_variable(&mut self, error_message: &str) -> u8 {
     self.consume(TokenType::Identifier, error_message);
+
+    self.declare_variable();
+    if self.scope_depth > 0 {
+      return 0;
+    }
+
     let lexeme_str = self.parser.previous.get_lexeme().to_string();
     self.identifier_constant(&lexeme_str)
   }
 
+  fn mark_initialised(&mut self) {
+    self.locals.last_mut().unwrap().depth = Some(self.scope_depth);
+  }
+
   fn define_variable(&mut self, global: u8) {
+    if self.scope_depth > 0 {
+      self.mark_initialised();
+      return;
+    }
+
     self.emit_bytes(OpCode::DefineGlobal.into(), global);
   }
 
@@ -373,6 +470,16 @@ impl<'a> Compiler<'a> {
 
   fn expression(&mut self) {
     self.parse_precedence(Precedence::Assignment);
+  }
+
+  fn block(&mut self) {
+    while !self.parser.current.has_type(TokenType::RightBrace)
+      && !self.parser.current.has_type(TokenType::Eof)
+    {
+      self.declaration();
+    }
+
+    self.consume(TokenType::RightBrace, "Expect '}' after block.");
   }
 
   fn var_declaration(&mut self) {
@@ -407,12 +514,12 @@ impl<'a> Compiler<'a> {
   fn synchronise(&mut self) {
     self.parser.panic_mode = false;
 
-    while !self.parser.current.is_type(TokenType::Eof) {
-      if self.parser.previous.is_type(TokenType::Semicolon) {
+    while !self.parser.current.has_type(TokenType::Eof) {
+      if self.parser.previous.has_type(TokenType::Semicolon) {
         return;
       }
 
-      if self.parser.current.is_types(&[
+      if self.parser.current.has_any_type(&[
         TokenType::Class,
         TokenType::Fun,
         TokenType::Var,
@@ -444,6 +551,10 @@ impl<'a> Compiler<'a> {
   fn statement(&mut self) {
     if self.is_match(TokenType::Print) {
       self.print_statement();
+    } else if self.is_match(TokenType::LeftBrace) {
+      self.begin_scope();
+      self.block();
+      self.end_scope();
     } else {
       self.expression_statement();
     }
@@ -467,9 +578,9 @@ impl<'a> Compiler<'a> {
     self.parser.panic_mode = true;
     eprint!("[line {}] Error", token.get_line());
 
-    if token.is_type(TokenType::Eof) {
+    if token.has_type(TokenType::Eof) {
       eprint!(" at end");
-    } else if token.is_type(TokenType::Error) {
+    } else if token.has_type(TokenType::Error) {
       // nothing
     } else {
       eprint!(" at '{}'", token.get_lexeme());
@@ -477,5 +588,19 @@ impl<'a> Compiler<'a> {
 
     eprintln!(": {message}");
     self.parser.had_error = true;
+  }
+}
+
+struct Local {
+  name: String,
+  depth: Option<usize>,
+}
+
+impl Local {
+  fn new(name: &str, depth: Option<usize>) -> Self {
+    Self {
+      name: name.to_string(),
+      depth,
+    }
   }
 }

@@ -36,18 +36,12 @@ impl Token {
     self.line
   }
 
-  pub fn is_type(&self, token_type: TokenType) -> bool {
-    self.token_type.eq(&token_type)
+  pub fn has_type(&self, token_type: TokenType) -> bool {
+    self.token_type == token_type
   }
 
-  pub fn is_types(&self, token_types: &[TokenType]) -> bool {
-    for token_type in token_types {
-      if self.token_type.eq(token_type) {
-        return true;
-      }
-    }
-
-    false
+  pub fn has_any_type(&self, token_types: &[TokenType]) -> bool {
+    token_types.contains(&self.token_type)
   }
 }
 
@@ -116,7 +110,7 @@ mod test {
   #[test]
   fn test_token_is_type() {
     let token = Token::new(TokenType::Number, "123", 1);
-    assert!(token.is_type(TokenType::Number));
-    assert!(!token.is_type(TokenType::Nil));
+    assert!(token.has_type(TokenType::Number));
+    assert!(!token.has_type(TokenType::Nil));
   }
 }

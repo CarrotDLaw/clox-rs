@@ -59,6 +59,14 @@ impl Vm {
         OpCode::Pop => {
           self.pop();
         }
+        OpCode::GetLocal => {
+          let slot = self.read_byte();
+          self.stack.push(self.stack[slot as usize].clone());
+        }
+        OpCode::SetLocal => {
+          let slot = self.read_byte();
+          self.stack[slot as usize] = self.peek(0).clone();
+        }
         OpCode::GetGlobal => {
           let name = self.read_constant().to_string();
           if let Some(v) = self.globals.get(&name) {
