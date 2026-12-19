@@ -1,6 +1,8 @@
-pub mod chunk;
-pub mod compiler;
-pub mod scanner;
-pub mod token;
-pub mod value;
-pub mod vm;
+mod chunk;
+mod compiler;
+mod scanner;
+mod token;
+mod value;
+mod vm;
+
+pub use vm::Vm;

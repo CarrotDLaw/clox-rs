@@ -4,17 +4,17 @@ use std::io;
 use std::io::Write as _;
 use std::process::ExitCode;
 
-use clox::vm::*;
+use clox::Vm;
 
 fn main() -> ExitCode {
-  let args: Vec<String> = env::args().collect();
+  let args = env::args().collect::<Vec<String>>();
   let mut vm = Vm::new();
 
   match args.len() {
     1 => repl(&mut vm),
     2 => run_file(&mut vm, &args[1]),
     _ => {
-      eprintln!("Usage: clox [path]");
+      eprintln!("Usage: {} [path]", env!("CARGO_BIN_NAME"));
       ExitCode::from(64)
     }
   }

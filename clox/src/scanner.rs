@@ -1,4 +1,5 @@
-use crate::token::*;
+use crate::token::Token;
+use crate::token::TokenType;
 
 #[derive(Default)]
 pub struct Scanner {
@@ -188,12 +189,12 @@ impl Scanner {
 }
 
 trait CheckCharacter {
-  fn is_valid_for_lox_identifier(self) -> bool;
+  fn is_valid_for_lox_identifier(&self) -> bool;
 }
 
 impl CheckCharacter for char {
-  fn is_valid_for_lox_identifier(self) -> bool {
-    self.is_ascii_alphanumeric() || self == '_'
+  fn is_valid_for_lox_identifier(&self) -> bool {
+    self.is_ascii_alphanumeric() || self == &'_'
   }
 }
 

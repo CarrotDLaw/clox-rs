@@ -1,6 +1,10 @@
-use std::{collections::HashMap, fmt};
+use std::collections::HashMap;
+use std::fmt;
 
-use crate::{chunk::*, compiler::*, value::*};
+use crate::chunk::Chunk;
+use crate::chunk::OpCode;
+use crate::compiler::Compiler;
+use crate::value::Value;
 
 #[derive(Default)]
 pub struct Vm {
@@ -116,7 +120,7 @@ impl Vm {
         }
         OpCode::Negate => {
           if !self.peek(0).is_number() {
-            return Err(self.runtime_error(&"Operand must be a number."));
+            return Err(self.runtime_error("Operand must be a number."));
           }
           let v = self.pop();
           self.stack.push(-v);
@@ -150,7 +154,7 @@ impl Vm {
     operation: fn(a: Value, b: Value) -> Value,
   ) -> Result<(), InterpretError> {
     if !self.peek(0).is_number() || !self.peek(1).is_number() {
-      return Err(self.runtime_error(&"Operands must be numbers."));
+      return Err(self.runtime_error("Operands must be numbers."));
     }
 
     let b = self.pop();
@@ -189,19 +193,11 @@ pub enum InterpretError {
 
 impl InterpretError {
   pub fn is_compile_error(&self) -> bool {
-    if let &Self::CompileError = self {
-      return true;
-    }
-
-    false
+    matches!(self, Self::CompileError)
   }
 
   pub fn is_runtime_error(&self) -> bool {
-    if let &Self::RuntimeError = self {
-      return true;
-    }
-
-    false
+    matches!(self, Self::RuntimeError)
   }
 }
 
@@ -618,6 +614,6 @@ mod test {
 
     let mut vm = Vm::new();
     assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
-    assert!(vm.stack.is_empty());
+    assert_eq!(vm.stack, [] as [Value; 0]);
   }
 }

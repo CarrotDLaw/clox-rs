@@ -1,4 +1,6 @@
-use std::{fmt, ops, rc::Rc};
+use std::fmt;
+use std::ops;
+use std::rc::Rc;
 
 #[derive(Clone, Debug, PartialEq, PartialOrd)]
 pub enum Value {
@@ -30,7 +32,7 @@ impl fmt::Display for Value {
       Value::Number(n) => write!(f, "{n}"),
       Value::String(s) => write!(f, "{s}"),
       Value::Nil => write!(f, "nil"),
-      _ => Ok(()),
+      Value::Return => Ok(()),
     }
   }
 }
@@ -107,10 +109,11 @@ impl ValueArray {
     count
   }
 
-  pub fn free_value_array(&mut self) {
-    self.values.clear();
-  }
-
+  #[cfg(any(
+    debug_assertions,
+    feature = "debug_trace_execution",
+    feature = "debug_print_code"
+  ))]
   pub fn print_value(&self, index: usize) {
     print!("{}", self.values[index]);
   }

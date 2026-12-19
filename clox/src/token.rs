@@ -2,30 +2,22 @@ use std::fmt;
 
 #[derive(Debug, Default, Clone)]
 pub struct Token {
-  token_type: TokenType,
+  tk_type: TokenType,
   lexeme: String,
   line: usize,
 }
 
 impl Token {
-  pub fn new(token_type: TokenType, lexeme: &str, line: usize) -> Self {
+  pub fn new(tk_type: TokenType, lexeme: &str, line: usize) -> Self {
     Self {
-      token_type,
+      tk_type,
       lexeme: lexeme.to_string(),
       line,
     }
   }
 
-  pub fn new_eof(line: usize) -> Self {
-    Self {
-      token_type: TokenType::Eof,
-      lexeme: String::new(),
-      line,
-    }
-  }
-
   pub fn get_type(&self) -> TokenType {
-    self.token_type
+    self.tk_type
   }
 
   pub fn get_lexeme(&self) -> &str {
@@ -37,17 +29,17 @@ impl Token {
   }
 
   pub fn has_type(&self, token_type: TokenType) -> bool {
-    self.token_type == token_type
+    self.tk_type == token_type
   }
 
   pub fn has_any_type(&self, token_types: &[TokenType]) -> bool {
-    token_types.contains(&self.token_type)
+    token_types.contains(&self.tk_type)
   }
 }
 
 impl fmt::Display for Token {
   fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-    write!(f, "{:?} {}", self.token_type, self.lexeme)
+    write!(f, "{:?} {}", self.tk_type, self.lexeme)
   }
 }
 

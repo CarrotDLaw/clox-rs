@@ -1,6 +1,6 @@
 use std::num::TryFromIntError;
 
-use crate::value::*;
+use crate::value::{Value, ValueArray};
 
 #[derive(Default)]
 pub struct Chunk {
@@ -23,13 +23,7 @@ impl Chunk {
   }
 
   pub fn get_constant(&self, index: usize) -> &Value {
-    &self.constants.read_value(index)
-  }
-
-  pub fn free_chunk(&mut self) {
-    self.code.clear();
-    self.lines.clear();
-    self.constants.free_value_array();
+    self.constants.read_value(index)
   }
 
   pub fn write_chunk(&mut self, byte: u8, line: usize) {
@@ -89,26 +83,26 @@ impl Chunk {
 
     match self.code[offset].into() {
       OpCode::Constant => self.constant_instruction("OP_CONSTANT", offset),
-      OpCode::Nil => self.simple_instruction("OP_NIL", offset),
-      OpCode::True => self.simple_instruction("OP_TRUE", offset),
-      OpCode::False => self.simple_instruction("OP_FALSE", offset),
-      OpCode::Pop => self.simple_instruction("OP_POP", offset),
+      OpCode::Nil => Self::simple_instruction("OP_NIL", offset),
+      OpCode::True => Self::simple_instruction("OP_TRUE", offset),
+      OpCode::False => Self::simple_instruction("OP_FALSE", offset),
+      OpCode::Pop => Self::simple_instruction("OP_POP", offset),
       OpCode::GetLocal => self.byte_instruction("OP_GET_LOCAL", offset),
       OpCode::SetLocal => self.byte_instruction("OP_SET_LOCAL", offset),
       OpCode::GetGlobal => self.constant_instruction("OP_GET_GLOBAL", offset),
       OpCode::DefineGlobal => self.constant_instruction("OP_DEFINE_GLOBAL", offset),
       OpCode::SetGlobal => self.constant_instruction("OP_SET_GLOBAL", offset),
-      OpCode::Equal => self.simple_instruction("OP_EQUAL", offset),
-      OpCode::Greater => self.simple_instruction("OP_GREATER", offset),
-      OpCode::Less => self.simple_instruction("OP_LESS", offset),
-      OpCode::Add => self.simple_instruction("OP_ADD", offset),
-      OpCode::Subtract => self.simple_instruction("OP_SUBTRACT", offset),
-      OpCode::Multiply => self.simple_instruction("OP_MULTIPLY", offset),
-      OpCode::Divide => self.simple_instruction("OP_DIVIDE", offset),
-      OpCode::Not => self.simple_instruction("OP_NOT", offset),
-      OpCode::Negate => self.simple_instruction("OP_NEGATE", offset),
-      OpCode::Print => self.simple_instruction("OP_PRINT", offset),
-      OpCode::Return => self.simple_instruction("OP_RETURN", offset),
+      OpCode::Equal => Self::simple_instruction("OP_EQUAL", offset),
+      OpCode::Greater => Self::simple_instruction("OP_GREATER", offset),
+      OpCode::Less => Self::simple_instruction("OP_LESS", offset),
+      OpCode::Add => Self::simple_instruction("OP_ADD", offset),
+      OpCode::Subtract => Self::simple_instruction("OP_SUBTRACT", offset),
+      OpCode::Multiply => Self::simple_instruction("OP_MULTIPLY", offset),
+      OpCode::Divide => Self::simple_instruction("OP_DIVIDE", offset),
+      OpCode::Not => Self::simple_instruction("OP_NOT", offset),
+      OpCode::Negate => Self::simple_instruction("OP_NEGATE", offset),
+      OpCode::Print => Self::simple_instruction("OP_PRINT", offset),
+      OpCode::Return => Self::simple_instruction("OP_RETURN", offset),
     }
   }
 
@@ -120,7 +114,7 @@ impl Chunk {
     offset + 2
   }
 
-  fn simple_instruction(&self, name: &str, offset: usize) -> usize {
+  fn simple_instruction(name: &str, offset: usize) -> usize {
     println!("{name}");
     offset + 1
   }
@@ -134,7 +128,7 @@ impl Chunk {
 
 macro_rules! define_opcodes {
   ($($variant:ident),* $(,)?) => {
-    #[derive(Clone, Copy, PartialEq, Eq)]
+    #[derive(Clone, Copy, PartialEq)]
     #[repr(u8)]
     pub enum OpCode {
       $($variant),*

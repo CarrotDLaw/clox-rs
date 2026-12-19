@@ -1,3 +1,15 @@
 [workspace]
-members = ["clox"]
 resolver = "3"
+members = ["clox"]
+
+[workspace.lints.clippy]
+expect_used = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+panic = "warn"
+panic_in_result_fn = "warn"
+panicking_overflow_checks = "warn"
+panicking_unwrap = "warn"
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
