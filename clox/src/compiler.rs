@@ -131,7 +131,7 @@ impl<'a> Compiler<'a> {
     rules[TkType::Identifier.idx()] = ParseRule::new(Some(Self::variable), None, Prec::None);
     rules[TkType::String.idx()] = ParseRule::new(Some(Self::string), None, Prec::None);
     rules[TkType::Number.idx()] = ParseRule::new(Some(Self::number), None, Prec::None);
-    rules[TkType::And.idx()] = ParseRule::new(None, None, Prec::None);
+    rules[TkType::And.idx()] = ParseRule::new(None, Some(Self::and), Prec::And);
     rules[TkType::Class.idx()] = ParseRule::new(None, None, Prec::None);
     rules[TkType::Else.idx()] = ParseRule::new(None, None, Prec::None);
     rules[TkType::False.idx()] = ParseRule::new(Some(Self::literal), None, Prec::None);
@@ -139,7 +139,7 @@ impl<'a> Compiler<'a> {
     rules[TkType::Fun.idx()] = ParseRule::new(None, None, Prec::None);
     rules[TkType::If.idx()] = ParseRule::new(None, None, Prec::None);
     rules[TkType::Nil.idx()] = ParseRule::new(Some(Self::literal), None, Prec::None);
-    rules[TkType::Or.idx()] = ParseRule::new(None, None, Prec::None);
+    rules[TkType::Or.idx()] = ParseRule::new(None, Some(Self::or), Prec::Or);
     rules[TkType::Print.idx()] = ParseRule::new(None, None, Prec::None);
     rules[TkType::Return.idx()] = ParseRule::new(None, None, Prec::None);
     rules[TkType::Super.idx()] = ParseRule::new(None, None, Prec::None);
@@ -213,14 +213,33 @@ impl<'a> Compiler<'a> {
   }
 
   fn emit_byte(&mut self, byte: u8) {
-    self
-      .chunk
-      .write_chunk(byte, self.parser.previous.get_line());
+    self.chunk.write(byte, self.parser.previous.get_line());
   }
 
   fn emit_bytes(&mut self, byte1: u8, byte2: u8) {
     self.emit_byte(byte1);
     self.emit_byte(byte2);
+  }
+
+  #[allow(clippy::cast_possible_truncation)]
+  fn emit_loop(&mut self, loop_start: usize) {
+    self.emit_byte(OpCode::Loop.into());
+
+    let offset = self.chunk.get_count() - loop_start + 2;
+    if offset > u16::MAX.into() {
+      self.error("Loop body too large.");
+    }
+
+    let [hi, lo] = (offset as u16).to_be_bytes();
+    self.emit_byte(hi);
+    self.emit_byte(lo);
+  }
+
+  fn emit_jump(&mut self, instruction: u8) -> usize {
+    self.emit_byte(instruction);
+    self.emit_byte(u8::MAX);
+    self.emit_byte(u8::MAX);
+    self.chunk.get_count() - 2
   }
 
   fn emit_return(&mut self) {
@@ -238,6 +257,19 @@ impl<'a> Compiler<'a> {
   fn emit_constant(&mut self, value: Value) {
     let constant = self.make_constant(value);
     self.emit_bytes(OpCode::Constant.into(), constant);
+  }
+
+  #[allow(clippy::cast_possible_truncation)]
+  fn patch_jump(&mut self, offset: usize) {
+    let jump = self.chunk.get_count() - offset - 2;
+
+    if jump > u16::MAX.into() {
+      self.error("Too much code to jump over.");
+    }
+
+    let [hi, lo] = (jump as u16).to_be_bytes();
+    self.chunk.write_at(offset, hi);
+    self.chunk.write_at(offset + 1, lo);
   }
 
   fn end_compiler(&mut self) {
@@ -311,6 +343,17 @@ impl<'a> Compiler<'a> {
       return;
     };
     self.emit_constant(Value::Number(value));
+  }
+
+  fn or(&mut self, _can_assign: bool) {
+    let else_jump = self.emit_jump(OpCode::JumpIfFalse.into());
+    let end_jump = self.emit_jump(OpCode::Jump.into());
+
+    self.patch_jump(else_jump);
+    self.emit_byte(OpCode::Pop.into());
+
+    self.parse_precedence(Precedence::Or);
+    self.patch_jump(end_jump);
   }
 
   fn string(&mut self, _can_assign: bool) {
@@ -458,6 +501,15 @@ impl<'a> Compiler<'a> {
     self.emit_bytes(OpCode::DefineGlobal.into(), global);
   }
 
+  fn and(&mut self, _can_assign: bool) {
+    let end_jump = self.emit_jump(OpCode::JumpIfFalse.into());
+
+    self.emit_byte(OpCode::Pop.into());
+    self.parse_precedence(Precedence::And);
+
+    self.patch_jump(end_jump);
+  }
+
   fn get_rule(&self, token_type: TokenType) -> ParseRule<'a> {
     self.rules[token_type.idx()]
   }
@@ -499,10 +551,93 @@ impl<'a> Compiler<'a> {
     self.emit_byte(OpCode::Pop.into());
   }
 
+  fn for_statement(&mut self) {
+    self.begin_scope();
+    self.consume(TokenType::LeftBracket, "Expect '(' after 'for'.");
+    if self.is_match(TokenType::Semicolon) {
+      // no initialiser
+    } else if self.is_match(TokenType::Var) {
+      self.var_declaration();
+    } else {
+      self.expression_statement();
+    }
+
+    let mut loop_start = self.chunk.get_count();
+    let exit_jump = if self.is_match(TokenType::Semicolon) {
+      None
+    } else {
+      self.expression();
+      self.consume(TokenType::Semicolon, "Expect ';'.");
+
+      // jump out of the loop if the condition if false
+      let res = self.emit_jump(OpCode::JumpIfFalse.into());
+      self.emit_byte(OpCode::Pop.into()); // condition
+
+      Some(res)
+    };
+
+    if !self.is_match(TokenType::RightBracket) {
+      let body_jump = self.emit_jump(OpCode::Jump.into());
+      let increment_start = self.chunk.get_count();
+      self.expression();
+      self.emit_byte(OpCode::Pop.into());
+      self.consume(TokenType::RightBracket, "Expect ')' after for clauses.");
+
+      self.emit_loop(loop_start);
+      loop_start = increment_start;
+      self.patch_jump(body_jump);
+    }
+
+    self.statement();
+    self.emit_loop(loop_start);
+
+    if let Some(exit_jump) = exit_jump {
+      self.patch_jump(exit_jump);
+      self.emit_byte(OpCode::Pop.into());
+    }
+
+    self.end_scope();
+  }
+
+  fn if_statement(&mut self) {
+    self.consume(TokenType::LeftBracket, "Expect '(' after 'if'.");
+    self.expression();
+    self.consume(TokenType::RightBracket, "Expect ')' after condition.");
+
+    let then_jump: usize = self.emit_jump(OpCode::JumpIfFalse.into());
+    self.emit_byte(OpCode::Pop.into());
+    self.statement();
+
+    let else_jump = self.emit_jump(OpCode::Jump.into());
+
+    self.patch_jump(then_jump);
+    self.emit_byte(OpCode::Pop.into());
+
+    if self.is_match(TokenType::Else) {
+      self.statement();
+    }
+    self.patch_jump(else_jump);
+  }
+
   fn print_statement(&mut self) {
     self.expression();
     self.consume(TokenType::Semicolon, "Expect ';' after value.");
     self.emit_byte(OpCode::Print.into());
+  }
+
+  fn while_statement(&mut self) {
+    let loop_start = self.chunk.get_count();
+    self.consume(TokenType::LeftBracket, "Expect '(' after 'while'.");
+    self.expression();
+    self.consume(TokenType::RightBracket, "Expect ')' after condition.");
+
+    let exit_jump = self.emit_jump(OpCode::JumpIfFalse.into());
+    self.emit_byte(OpCode::Pop.into());
+    self.statement();
+    self.emit_loop(loop_start);
+
+    self.patch_jump(exit_jump);
+    self.emit_byte(OpCode::Pop.into());
   }
 
   fn synchronise(&mut self) {
@@ -545,6 +680,12 @@ impl<'a> Compiler<'a> {
   fn statement(&mut self) {
     if self.is_match(TokenType::Print) {
       self.print_statement();
+    } else if self.is_match(TokenType::For) {
+      self.for_statement();
+    } else if self.is_match(TokenType::If) {
+      self.if_statement();
+    } else if self.is_match(TokenType::While) {
+      self.while_statement();
     } else if self.is_match(TokenType::LeftBrace) {
       self.begin_scope();
       self.block();

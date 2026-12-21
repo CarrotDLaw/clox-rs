@@ -18,17 +18,29 @@ impl Chunk {
     }
   }
 
+  pub fn get_count(&self) -> usize {
+    self.code.len()
+  }
+
   pub fn get_line(&self, ip: usize) -> usize {
     self.lines[ip]
+  }
+
+  pub fn get_jump_offset(&self, offset: usize) -> u16 {
+    u16::from_be_bytes([self.code[offset], self.code[offset + 1]])
   }
 
   pub fn get_constant(&self, index: usize) -> &Value {
     self.constants.read_value(index)
   }
 
-  pub fn write_chunk(&mut self, byte: u8, line: usize) {
+  pub fn write(&mut self, byte: u8, line: usize) {
     self.code.push(byte);
     self.lines.push(line);
+  }
+
+  pub fn write_at(&mut self, offset: usize, byte: u8) {
+    self.code[offset] = byte;
   }
 
   pub fn add_constant(&mut self, value: Value) -> Result<u8, TryFromIntError> {
@@ -47,13 +59,13 @@ impl Chunk {
     let idx = self
       .add_constant(val)
       .expect("Too many constants in test chunk");
-    self.write_chunk(OpCode::Constant.into(), line);
-    self.write_chunk(idx, line);
+    self.write(OpCode::Constant.into(), line);
+    self.write(idx, line);
     self
   }
 
   pub fn emit_op(&mut self, op: OpCode, line: usize) -> &mut Self {
-    self.write_chunk(op.into(), line);
+    self.write(op.into(), line);
     self
   }
 }
@@ -64,6 +76,10 @@ impl Chunk {
   feature = "debug_print_code"
 ))]
 impl Chunk {
+  #[cfg(all(
+    feature = "debug_print_code",
+    not(any(debug_assertions, feature = "debug_trace_execution"))
+  ))]
   pub fn disassemble_chunk(&mut self, name: &str) {
     println!("== {name} ==");
 
@@ -102,6 +118,9 @@ impl Chunk {
       OpCode::Not => Self::simple_instruction("OP_NOT", offset),
       OpCode::Negate => Self::simple_instruction("OP_NEGATE", offset),
       OpCode::Print => Self::simple_instruction("OP_PRINT", offset),
+      OpCode::Jump => self.jump_instruction("OP_JUMP", 1, offset),
+      OpCode::JumpIfFalse => self.jump_instruction("OP_JUMP_IF_FALSE", 1, offset),
+      OpCode::Loop => self.jump_instruction("OP_LOOP", -1, offset),
       OpCode::Return => Self::simple_instruction("OP_RETURN", offset),
     }
   }
@@ -124,6 +143,17 @@ impl Chunk {
     print!("{name:-16} {slot:4} '");
     offset + 2
   }
+
+  fn jump_instruction(&self, name: &str, sign: i8, offset: usize) -> usize {
+    let jump = usize::from(self.get_jump_offset(offset + 1));
+    let jump_to = if sign > 0 {
+      offset + 3 + jump
+    } else {
+      offset + 3 - jump
+    };
+    print!("{name:-16} {offset:4} -> {jump_to}");
+    offset + 3
+  }
 }
 
 macro_rules! define_opcodes {
@@ -137,7 +167,7 @@ macro_rules! define_opcodes {
     impl From<u8> for OpCode {
       fn from(value: u8) -> Self {
         const VARIANTS: &[OpCode] = &[$(OpCode::$variant),*];
-        VARIANTS[value as usize]
+        VARIANTS[usize::from(value)]
       }
     }
   };
@@ -164,6 +194,9 @@ define_opcodes! {
   Not,
   Negate,
   Print,
+  Jump,
+  JumpIfFalse,
+  Loop,
   Return,
 }
 

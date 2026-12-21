@@ -38,6 +38,7 @@ impl Vm {
     self.run()
   }
 
+  #[expect(clippy::too_many_lines)]
   fn run(&mut self) -> Result<Value, InterpretError> {
     loop {
       #[cfg(any(debug_assertions, feature = "debug_trace_execution"))]
@@ -65,11 +66,11 @@ impl Vm {
         }
         OpCode::GetLocal => {
           let slot = self.read_byte();
-          self.stack.push(self.stack[slot as usize].clone());
+          self.stack.push(self.stack[usize::from(slot)].clone());
         }
         OpCode::SetLocal => {
           let slot = self.read_byte();
-          self.stack[slot as usize] = self.peek(0).clone();
+          self.stack[usize::from(slot)] = self.peek(0).clone();
         }
         OpCode::GetGlobal => {
           let name = self.read_constant().to_string();
@@ -129,6 +130,20 @@ impl Vm {
           let v = self.pop();
           println!("{v}");
         }
+        OpCode::Jump => {
+          let offset = self.read_short();
+          self.ip += usize::from(offset);
+        }
+        OpCode::JumpIfFalse => {
+          let offset = self.read_short();
+          if self.peek(0).is_falsy() {
+            self.ip += usize::from(offset);
+          }
+        }
+        OpCode::Loop => {
+          let offset = self.read_short();
+          self.ip -= usize::from(offset);
+        }
         OpCode::Return => {
           let v = self.pop();
           return Ok(v);
@@ -164,9 +179,13 @@ impl Vm {
   }
 
   fn read_byte(&mut self) -> u8 {
-    let byte = self.chunk.read_byte(self.ip);
     self.ip += 1;
-    byte
+    self.chunk.read_byte(self.ip - 1)
+  }
+
+  fn read_short(&mut self) -> u16 {
+    self.ip += 2;
+    self.chunk.get_jump_offset(self.ip - 2)
   }
 
   fn read_constant(&mut self) -> &Value {
