@@ -1,6 +1,7 @@
 use std::num::TryFromIntError;
 
-use crate::value::{Value, ValueArray};
+use crate::value::Value;
+use crate::value::ValueArray;
 
 #[derive(Default)]
 pub struct Chunk {
@@ -140,7 +141,7 @@ impl Chunk {
 
   fn byte_instruction(&self, name: &str, offset: usize) -> usize {
     let slot = self.code[offset + 1];
-    print!("{name:-16} {slot:4} '");
+    print!("{name:-16} {slot:4}");
     offset + 2
   }
 

@@ -100,6 +100,8 @@ pub struct Compiler<'a> {
   string_constants: HashMap<String, u8>,
   locals: Vec<Local>,
   scope_depth: usize,
+  innermost_loop_start: Option<usize>,
+  innermost_loop_scope_depth: usize,
 }
 
 impl<'a> Compiler<'a> {
@@ -148,6 +150,7 @@ impl<'a> Compiler<'a> {
     rules[TkType::Var.idx()] = ParseRule::new(None, None, Prec::None);
     rules[TkType::While.idx()] = ParseRule::new(None, None, Prec::None);
     rules[TkType::Break.idx()] = ParseRule::new(None, None, Prec::None);
+    rules[TkType::Continue.idx()] = ParseRule::new(None, None, Prec::None);
     rules[TkType::Error.idx()] = ParseRule::new(None, None, Prec::None);
     rules[TkType::Eof.idx()] = ParseRule::new(None, None, Prec::None);
 
@@ -159,6 +162,8 @@ impl<'a> Compiler<'a> {
       string_constants: HashMap::new(),
       locals: Vec::new(),
       scope_depth: 0,
+      innermost_loop_start: None,
+      innermost_loop_scope_depth: 0,
     }
   }
 
@@ -449,7 +454,7 @@ impl<'a> Compiler<'a> {
   }
 
   fn add_local(&mut self, name: &str) {
-    if u8::try_from(self.scope_depth).is_err() {
+    if u8::try_from(self.locals.len()).is_err() {
       return self.error("Too many local variables in function.");
     }
 
@@ -562,12 +567,16 @@ impl<'a> Compiler<'a> {
       self.expression_statement();
     }
 
-    let mut loop_start = self.chunk.get_count();
+    let surrounding_loop_start = self.innermost_loop_start;
+    let surrounding_loop_scope_depth = self.innermost_loop_scope_depth;
+    self.innermost_loop_start = Some(self.chunk.get_count());
+    self.innermost_loop_scope_depth = self.scope_depth;
+
     let exit_jump = if self.is_match(TokenType::Semicolon) {
       None
     } else {
       self.expression();
-      self.consume(TokenType::Semicolon, "Expect ';'.");
+      self.consume(TokenType::Semicolon, "Expect ';' after loop condition.");
 
       // jump out of the loop if the condition if false
       let res = self.emit_jump(OpCode::JumpIfFalse.into());
@@ -583,18 +592,24 @@ impl<'a> Compiler<'a> {
       self.emit_byte(OpCode::Pop.into());
       self.consume(TokenType::RightBracket, "Expect ')' after for clauses.");
 
-      self.emit_loop(loop_start);
-      loop_start = increment_start;
+      if let Some(innermost_loop_start) = self.innermost_loop_start {
+        self.emit_loop(innermost_loop_start);
+      }
+      self.innermost_loop_start = Some(increment_start);
       self.patch_jump(body_jump);
     }
 
     self.statement();
-    self.emit_loop(loop_start);
-
+    if let Some(innermost_loop_start) = self.innermost_loop_start {
+      self.emit_loop(innermost_loop_start);
+    }
     if let Some(exit_jump) = exit_jump {
       self.patch_jump(exit_jump);
       self.emit_byte(OpCode::Pop.into());
     }
+
+    self.innermost_loop_start = surrounding_loop_start;
+    self.innermost_loop_scope_depth = surrounding_loop_scope_depth;
 
     self.end_scope();
   }
@@ -627,6 +642,11 @@ impl<'a> Compiler<'a> {
 
   fn while_statement(&mut self) {
     let loop_start = self.chunk.get_count();
+    let surrounding_loop_start = self.innermost_loop_start;
+    let surrounding_loop_scope_depth = self.innermost_loop_scope_depth;
+    self.innermost_loop_start = Some(loop_start);
+    self.innermost_loop_scope_depth = self.scope_depth;
+
     self.consume(TokenType::LeftBracket, "Expect '(' after 'while'.");
     self.expression();
     self.consume(TokenType::RightBracket, "Expect ')' after condition.");
@@ -638,6 +658,31 @@ impl<'a> Compiler<'a> {
 
     self.patch_jump(exit_jump);
     self.emit_byte(OpCode::Pop.into());
+
+    self.innermost_loop_start = surrounding_loop_start;
+    self.innermost_loop_scope_depth = surrounding_loop_scope_depth;
+  }
+
+  fn continue_statement(&mut self) {
+    if self.innermost_loop_start.is_none() {
+      return self.error("Can't use 'continue' outside of a loop.");
+    }
+
+    self.consume(TokenType::Semicolon, "Expect ';' after 'continue'.");
+
+    // discard any locals created inside the loop
+    (0..self
+      .locals
+      .iter()
+      .rev()
+      .take_while(|l| l.depth.is_none_or(|d| d > self.innermost_loop_scope_depth))
+      .count())
+      .for_each(|_| self.emit_byte(OpCode::Pop.into()));
+
+    // jump to the top of current innermost loop
+    if let Some(innermost_loop_start) = self.innermost_loop_start {
+      self.emit_loop(innermost_loop_start);
+    }
   }
 
   fn synchronise(&mut self) {
@@ -656,6 +701,7 @@ impl<'a> Compiler<'a> {
         TokenType::If,
         TokenType::While,
         TokenType::Print,
+        TokenType::Continue,
         TokenType::Return,
       ]) {
         return;
@@ -690,6 +736,8 @@ impl<'a> Compiler<'a> {
       self.begin_scope();
       self.block();
       self.end_scope();
+    } else if self.is_match(TokenType::Continue) {
+      self.continue_statement();
     } else {
       self.expression_statement();
     }
