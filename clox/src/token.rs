@@ -4,11 +4,11 @@ use std::fmt;
 pub struct Token<'src> {
   tk_type: TokenType,
   lexeme: &'src str,
-  line: usize,
+  line: u32,
 }
 
 impl<'src> Token<'src> {
-  pub const fn new(tk_type: TokenType, lexeme: &'src str, line: usize) -> Self {
+  pub const fn new(tk_type: TokenType, lexeme: &'src str, line: u32) -> Self {
     Self {
       tk_type,
       lexeme,
@@ -24,7 +24,7 @@ impl<'src> Token<'src> {
     self.lexeme
   }
 
-  pub fn get_line(&self) -> usize {
+  pub fn get_line(&self) -> u32 {
     self.line
   }
 

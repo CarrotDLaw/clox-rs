@@ -6,7 +6,7 @@ use crate::value::ValueArray;
 #[derive(Default)]
 pub struct Chunk {
   code: Vec<u8>,
-  lines: Vec<usize>,
+  lines: Vec<u32>,
   constants: ValueArray,
 }
 
@@ -23,7 +23,7 @@ impl Chunk {
     self.code.len()
   }
 
-  pub fn get_line(&self, ip: usize) -> usize {
+  pub fn get_line(&self, ip: usize) -> u32 {
     self.lines[ip]
   }
 
@@ -35,7 +35,7 @@ impl Chunk {
     self.constants.read_value(index)
   }
 
-  pub fn write(&mut self, byte: u8, line: usize) {
+  pub fn write(&mut self, byte: u8, line: u32) {
     self.code.push(byte);
     self.lines.push(line);
   }
@@ -56,7 +56,7 @@ impl Chunk {
 
 #[cfg(test)]
 impl Chunk {
-  pub fn emit_constant(&mut self, val: Value, line: usize) -> &mut Self {
+  pub fn emit_constant(&mut self, val: Value, line: u32) -> &mut Self {
     let idx = self
       .add_constant(val)
       .expect("Too many constants in test chunk");
@@ -65,7 +65,7 @@ impl Chunk {
     self
   }
 
-  pub fn emit_op(&mut self, op: OpCode, line: usize) -> &mut Self {
+  pub fn emit_op(&mut self, op: OpCode, line: u32) -> &mut Self {
     self.write(op.into(), line);
     self
   }

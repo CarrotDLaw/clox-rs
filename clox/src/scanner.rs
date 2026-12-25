@@ -5,7 +5,7 @@ pub struct Scanner<'src> {
   source: &'src str,
   start: usize,
   current: usize,
-  line: usize,
+  line: u32,
 }
 
 impl<'src> Scanner<'src> {
@@ -118,7 +118,7 @@ impl<'src> Scanner<'src> {
     self.current == self.source.len()
   }
 
-  pub fn advance(&mut self) -> u8 {
+  fn advance(&mut self) -> u8 {
     self.current += 1;
     self.source.as_bytes()[self.current - 1]
   }

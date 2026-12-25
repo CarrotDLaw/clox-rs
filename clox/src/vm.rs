@@ -122,9 +122,9 @@ impl Vm {
             return Err(self.runtime_error("Operands must be two numbers or two strings."));
           }
         },
-        OpCode::Subtract => self.binary_op(|a, b| a - b)?,
-        OpCode::Multiply => self.binary_op(|a, b| a * b)?,
-        OpCode::Divide => self.binary_op(|a, b| a / b)?,
+        OpCode::Subtract => self.binary_op(|a, b| Value::Number(a - b))?,
+        OpCode::Multiply => self.binary_op(|a, b| Value::Number(a * b))?,
+        OpCode::Divide => self.binary_op(|a, b| Value::Number(a / b))?,
         OpCode::Not => {
           let v = self.pop();
           self.stack.push(Value::Boolean(v.is_falsy()));
@@ -174,17 +174,18 @@ impl Vm {
     self.stack.clear();
   }
 
-  fn binary_op(
+  fn binary_op<F: FnOnce(f64, f64) -> Value>(
     &mut self,
-    operation: fn(a: Value, b: Value) -> Value,
+    operation: F,
   ) -> Result<(), InterpretError> {
-    if !self.peek(0).is_number() || !self.peek(1).is_number() {
+    let (Value::Number(b), Value::Number(a)) = (self.peek(0), self.peek(1)) else {
       return Err(self.runtime_error("Operands must be numbers."));
-    }
+    };
 
-    let b = self.pop();
-    let a = self.pop();
-    self.stack.push(operation(a, b));
+    let res = operation(*a, *b);
+    self.pop();
+    self.pop();
+    self.stack.push(res);
     Ok(())
   }
 

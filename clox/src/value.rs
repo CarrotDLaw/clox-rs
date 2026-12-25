@@ -20,10 +20,6 @@ impl Value {
     matches!(self, Self::Number(_))
   }
 
-  pub fn is_string(&self) -> bool {
-    matches!(self, Self::String(_))
-  }
-
   pub fn is_falsy(&self) -> bool {
     matches!(self, Self::Nil | Self::Boolean(false))
   }
