@@ -1,25 +1,24 @@
 use crate::token::Token;
 use crate::token::TokenType;
 
-#[derive(Default)]
-pub struct Scanner {
-  source: Vec<char>,
+pub struct Scanner<'src> {
+  source: &'src str,
   start: usize,
   current: usize,
   line: usize,
 }
 
-impl Scanner {
-  pub fn new(source: &str) -> Self {
+impl<'src> Scanner<'src> {
+  pub fn new(source: &'src str) -> Self {
     Self {
-      source: source.chars().collect(),
+      source,
       start: 0,
       current: 0,
       line: 1,
     }
   }
 
-  pub fn scan_token(&mut self) -> Token {
+  pub fn scan_token(&mut self) -> Token<'src> {
     self.skip_whitespace();
     self.start = self.current;
 
@@ -29,71 +28,66 @@ impl Scanner {
 
     let c = self.advance();
     match c {
-      '(' => self.make_token(TokenType::LeftBracket),
-      ')' => self.make_token(TokenType::RightBracket),
-      '{' => self.make_token(TokenType::LeftBrace),
-      '}' => self.make_token(TokenType::RightBrace),
-      ',' => self.make_token(TokenType::Comma),
-      '.' => self.make_token(TokenType::Dot),
-      '+' => self.make_token(TokenType::Plus),
-      '-' => self.make_token(TokenType::Minus),
-      '*' => self.make_token(TokenType::Star),
-      '/' => self.make_token(TokenType::Slash),
-      ';' => self.make_token(TokenType::Semicolon),
-      '!' => {
-        if self.is_match('=') {
+      b'(' => self.make_token(TokenType::LeftBracket),
+      b')' => self.make_token(TokenType::RightBracket),
+      b'{' => self.make_token(TokenType::LeftBrace),
+      b'}' => self.make_token(TokenType::RightBrace),
+      b',' => self.make_token(TokenType::Comma),
+      b'.' => self.make_token(TokenType::Dot),
+      b'+' => self.make_token(TokenType::Plus),
+      b'-' => self.make_token(TokenType::Minus),
+      b'*' => self.make_token(TokenType::Star),
+      b'/' => self.make_token(TokenType::Slash),
+      b';' => self.make_token(TokenType::Semicolon),
+      b'!' => {
+        if self.is_match(b'=') {
           self.make_token(TokenType::BangEqual)
         } else {
           self.make_token(TokenType::Bang)
         }
       }
-      '=' => {
-        if self.is_match('=') {
+      b'=' => {
+        if self.is_match(b'=') {
           self.make_token(TokenType::EqualEqual)
         } else {
           self.make_token(TokenType::Equal)
         }
       }
-      '<' => {
-        if self.is_match('=') {
+      b'<' => {
+        if self.is_match(b'=') {
           self.make_token(TokenType::LessEqual)
         } else {
           self.make_token(TokenType::Less)
         }
       }
-      '>' => {
-        if self.is_match('=') {
+      b'>' => {
+        if self.is_match(b'=') {
           self.make_token(TokenType::GreaterEqual)
         } else {
           self.make_token(TokenType::Greater)
         }
       }
-      '"' => self.string(),
-      '0'..='9' => self.number(),
+      b'"' => self.string(),
+      b'0'..=b'9' => self.number(),
       _ if c.is_valid_for_lox_identifier() => self.identifier(),
       _ => self.make_error_token("Unexpected character."),
     }
   }
 
-  fn identifier(&mut self) -> Token {
+  fn identifier(&mut self) -> Token<'src> {
     while self.peek().is_valid_for_lox_identifier() {
       self.advance();
     }
 
-    self.make_token(
-      self.source[self.start..self.current]
-        .iter()
-        .collect::<String>()
-        .match_lox_keyword(),
-    )
+    self.make_token(self.source[self.start..self.current].match_lox_keyword())
   }
 
-  fn number(&mut self) -> Token {
+  fn number(&mut self) -> Token<'src> {
     while self.peek().is_ascii_digit() {
       self.advance();
     }
 
-    if self.peek() == '.' && self.peek_next().is_ascii_digit() {
+    if self.peek() == b'.' && self.peek_next().is_ascii_digit() {
       self.advance();
 
       while self.peek().is_ascii_digit() {
@@ -104,9 +98,9 @@ impl Scanner {
     self.make_token(TokenType::Number)
   }
 
-  fn string(&mut self) -> Token {
-    while self.peek() != '"' && !self.is_at_end() {
-      if self.peek() == '\n' {
+  fn string(&mut self) -> Token<'src> {
+    while self.peek() != b'"' && !self.is_at_end() {
+      if self.peek() == b'\n' {
         self.line += 1;
       }
       self.advance();
@@ -124,61 +118,61 @@ impl Scanner {
     self.current == self.source.len()
   }
 
-  pub fn advance(&mut self) -> char {
+  pub fn advance(&mut self) -> u8 {
     self.current += 1;
-    self.source[self.current - 1]
+    self.source.as_bytes()[self.current - 1]
   }
 
-  fn peek(&self) -> char {
-    if self.is_at_end() {
-      return '\0';
-    }
-
-    self.source[self.current]
+  fn peek(&self) -> u8 {
+    self
+      .source
+      .as_bytes()
+      .get(self.current)
+      .copied()
+      .unwrap_or(b'\0')
   }
 
-  fn peek_next(&self) -> char {
-    if self.is_at_end() {
-      return '\0';
-    }
-
-    self.source[self.current + 1]
+  fn peek_next(&self) -> u8 {
+    self
+      .source
+      .as_bytes()
+      .get(self.current + 1)
+      .copied()
+      .unwrap_or(b'\0')
   }
 
-  fn is_match(&mut self, expected: char) -> bool {
-    let res = matches!(self.source.get(self.current), Some(&c) if c == expected);
+  fn is_match(&mut self, expected: u8) -> bool {
+    let res = self.source.as_bytes().get(self.current) == Some(&expected);
     if res {
       self.advance();
     }
     res
   }
 
-  fn make_token(&self, token_type: TokenType) -> Token {
+  fn make_token(&self, token_type: TokenType) -> Token<'src> {
     Token::new(
       token_type,
-      &self.source[self.start..self.current]
-        .iter()
-        .collect::<String>(),
+      &self.source[self.start..self.current],
       self.line,
     )
   }
 
-  fn make_error_token(&self, message: &str) -> Token {
+  fn make_error_token(&self, message: &'static str) -> Token<'src> {
     Token::new(TokenType::Error, message, self.line)
   }
 
   fn skip_whitespace(&mut self) {
     loop {
       match self.peek() {
-        ' ' | '\r' | '\t' => {
+        b' ' | b'\r' | b'\t' => {
           self.advance();
         }
-        '\n' => {
+        b'\n' => {
           self.line += 1;
           self.advance();
         }
-        '/' if self.peek_next() == '/' => {
-          while self.peek() != '\n' && !self.is_at_end() {
+        b'/' if self.peek_next() == b'/' => {
+          while self.peek() != b'\n' && !self.is_at_end() {
             self.advance();
           }
         }
@@ -192,9 +186,9 @@ trait CheckCharacter {
   fn is_valid_for_lox_identifier(&self) -> bool;
 }
 
-impl CheckCharacter for char {
+impl CheckCharacter for u8 {
   fn is_valid_for_lox_identifier(&self) -> bool {
-    self.is_ascii_alphanumeric() || self == &'_'
+    self.is_ascii_alphanumeric() || *self == b'_'
   }
 }
 

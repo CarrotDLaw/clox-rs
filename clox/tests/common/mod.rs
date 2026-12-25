@@ -4,11 +4,12 @@ use std::fs;
 use std::path::Path;
 use std::process;
 
-#[allow(clippy::expect_used, clippy::unwrap_used)]
-pub fn run_cli_case(lox_path: &Path) {
+#[expect(clippy::expect_used, clippy::unwrap_used)]
+pub fn run_cli_case<T: AsRef<Path>>(lox_path: T) {
+  let lox_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(lox_path);
   let bin = env!("CARGO_BIN_EXE_clox");
   let output = process::Command::new(bin)
-    .arg(lox_path)
+    .arg(&lox_path)
     .output()
     .expect("failed to execute clox binary");
 

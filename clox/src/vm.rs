@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fmt;
+use std::rc::Rc;
 
 use crate::chunk::Chunk;
 use crate::chunk::OpCode;
@@ -11,7 +12,7 @@ pub struct Vm {
   ip: usize,
   stack: Vec<Value>,
   chunk: Chunk,
-  globals: HashMap<String, Value>,
+  globals: HashMap<Rc<String>, Value>,
 }
 
 impl Vm {
@@ -26,8 +27,8 @@ impl Vm {
 
   pub fn interpret(&mut self, source: &str) -> Result<Value, InterpretError> {
     let mut chunk = Chunk::new();
-    let mut compiler = Compiler::new(&mut chunk);
-    compiler.compile(source)?;
+    let mut compiler = Compiler::new(&mut chunk, source);
+    compiler.compile()?;
 
     self.run_chunk(chunk)
   }
@@ -73,25 +74,34 @@ impl Vm {
           self.stack[usize::from(slot)] = self.peek(0).clone();
         }
         OpCode::GetGlobal => {
-          let name = self.read_constant().to_string();
-          if let Some(v) = self.globals.get(&name) {
+          let index = self.read_byte();
+          let Value::String(name) = self.chunk.get_constant(index.into()) else {
+            unreachable!();
+          };
+          if let Some(v) = self.globals.get(name.as_ref()) {
             self.stack.push(v.clone());
           } else {
-            self.runtime_error(format!("Undefined variable '{name}'."));
-            return Err(InterpretError::RuntimeError);
+            let name = Rc::clone(name);
+            return Err(self.runtime_error(format!("Undefined variable '{name}'.")));
           }
         }
         OpCode::DefineGlobal => {
-          let name = self.read_constant().to_string();
-          let value = self.pop();
-          self.globals.insert(name, value);
+          let index = self.read_byte();
+          let Value::String(name) = self.chunk.get_constant(index.into()) else {
+            unreachable!();
+          };
+          let value = self.stack.pop().unwrap_or(Value::Return);
+          self.globals.insert(Rc::clone(name), value);
         }
         OpCode::SetGlobal => {
-          let name = self.read_constant().to_string();
-          let new_value = self.peek(0).clone();
-          if let Some(v) = self.globals.get_mut(&name) {
-            *v = new_value;
+          let index = self.read_byte();
+          let Value::String(name) = self.chunk.get_constant(index.into()) else {
+            unreachable!();
+          };
+          if let Some(v) = self.globals.get_mut(name.as_ref()) {
+            v.clone_from(&self.stack[self.stack.len() - 1]);
           } else {
+            let name = Rc::clone(name);
             return Err(self.runtime_error(format!("Undefined variable '{name}'.")));
           }
         }
@@ -483,16 +493,13 @@ mod test {
     // `"hello, " + "world!"
     let mut chunk = Chunk::new();
     chunk
-      .emit_constant(Value::String("hello, ".into()), 1)
-      .emit_constant(Value::String("world!".into()), 1)
+      .emit_constant(Value::string("hello, "), 1)
+      .emit_constant(Value::string("world!"), 1)
       .emit_op(OpCode::Add, 1)
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(
-      vm.run_chunk(chunk),
-      Ok(Value::String("hello, world!".into()))
-    );
+    assert_eq!(vm.run_chunk(chunk), Ok(Value::string("hello, world!")));
   }
 
   #[test]
@@ -523,7 +530,7 @@ mod test {
   fn test_vm_err_negate_string() {
     let mut chunk = Chunk::new();
     chunk
-      .emit_constant(Value::String("hello".into()), 1)
+      .emit_constant(Value::string("hello"), 1)
       .emit_op(OpCode::Negate, 1)
       .emit_op(OpCode::Return, 1);
 
@@ -536,7 +543,7 @@ mod test {
     let mut chunk = Chunk::new();
     chunk
       .emit_constant(Value::Number(1.0), 1)
-      .emit_constant(Value::String("a".into()), 1)
+      .emit_constant(Value::string("a"), 1)
       .emit_op(OpCode::Add, 1)
       .emit_op(OpCode::Return, 1);
 
@@ -561,8 +568,8 @@ mod test {
   fn test_vm_err_subtract_strings() {
     let mut chunk = Chunk::new();
     chunk
-      .emit_constant(Value::String("a".into()), 1)
-      .emit_constant(Value::String("b".into()), 1)
+      .emit_constant(Value::string("a"), 1)
+      .emit_constant(Value::string("b"), 1)
       .emit_op(OpCode::Subtract, 1)
       .emit_op(OpCode::Return, 1);
 
@@ -613,8 +620,8 @@ mod test {
   fn test_vm_err_less_strings() {
     let mut chunk = Chunk::new();
     chunk
-      .emit_constant(Value::String("a".into()), 1)
-      .emit_constant(Value::String("b".into()), 1)
+      .emit_constant(Value::string("a"), 1)
+      .emit_constant(Value::string("b"), 1)
       .emit_op(OpCode::Less, 1)
       .emit_op(OpCode::Return, 1);
 

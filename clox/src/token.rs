@@ -1,17 +1,17 @@
 use std::fmt;
 
-#[derive(Debug, Default, Clone)]
-pub struct Token {
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Token<'src> {
   tk_type: TokenType,
-  lexeme: String,
+  lexeme: &'src str,
   line: usize,
 }
 
-impl Token {
-  pub fn new(tk_type: TokenType, lexeme: &str, line: usize) -> Self {
+impl<'src> Token<'src> {
+  pub const fn new(tk_type: TokenType, lexeme: &'src str, line: usize) -> Self {
     Self {
       tk_type,
-      lexeme: lexeme.to_string(),
+      lexeme,
       line,
     }
   }
@@ -20,8 +20,8 @@ impl Token {
     self.tk_type
   }
 
-  pub fn get_lexeme(&self) -> &str {
-    &self.lexeme
+  pub fn get_lexeme(&self) -> &'src str {
+    self.lexeme
   }
 
   pub fn get_line(&self) -> usize {
@@ -37,7 +37,7 @@ impl Token {
   }
 }
 
-impl fmt::Display for Token {
+impl fmt::Display for Token<'_> {
   fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
     write!(f, "{:?} {}", self.tk_type, self.lexeme)
   }

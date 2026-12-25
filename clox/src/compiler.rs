@@ -8,14 +8,14 @@ use crate::token::TokenType;
 use crate::value::Value;
 use crate::vm::InterpretError;
 
-struct Parser {
-  current: Token,
-  previous: Token,
+struct Parser<'src> {
+  current: Token<'src>,
+  previous: Token<'src>,
   had_error: bool,
   panic_mode: bool,
 }
 
-impl Parser {
+impl Parser<'_> {
   fn default() -> Self {
     Self {
       current: Token::default(),
@@ -69,19 +69,19 @@ impl Precedence {
   // }
 }
 
-type ParseFn<'a> = fn(&mut Compiler<'a>, bool);
+type ParseFn<'src, 'a> = fn(&mut Compiler<'src, 'a>, bool);
 
 #[derive(Copy, Clone)]
-struct ParseRule<'a> {
-  prefix: Option<ParseFn<'a>>,
-  infix: Option<ParseFn<'a>>,
+struct ParseRule<'src, 'a> {
+  prefix: Option<ParseFn<'src, 'a>>,
+  infix: Option<ParseFn<'src, 'a>>,
   precedence: Precedence,
 }
 
-impl<'a> ParseRule<'a> {
+impl<'src, 'a> ParseRule<'src, 'a> {
   const fn new(
-    prefix: Option<ParseFn<'a>>,
-    infix: Option<ParseFn<'a>>,
+    prefix: Option<ParseFn<'src, 'a>>,
+    infix: Option<ParseFn<'src, 'a>>,
     precedence: Precedence,
   ) -> Self {
     Self {
@@ -92,20 +92,20 @@ impl<'a> ParseRule<'a> {
   }
 }
 
-pub struct Compiler<'a> {
-  scanner: Scanner,
-  parser: Parser,
+pub struct Compiler<'src, 'a> {
+  scanner: Scanner<'src>,
+  parser: Parser<'src>,
   chunk: &'a mut Chunk,
-  rules: [ParseRule<'a>; TokenType::Eof.idx() + 1],
-  string_constants: HashMap<String, u8>,
-  locals: Vec<Local>,
+  string_constants: HashMap<&'src str, u8>,
+  locals: Vec<Local<'src>>,
   scope_depth: usize,
   innermost_loop_start: Option<usize>,
   innermost_loop_scope_depth: usize,
+  break_jumps: Vec<usize>,
 }
 
-impl<'a> Compiler<'a> {
-  pub fn new(chunk: &'a mut Chunk) -> Self {
+impl<'src, 'a> Compiler<'src, 'a> {
+  const RULES: [ParseRule<'src, 'a>; TokenType::Eof.idx() + 1] = {
     type Prec = Precedence;
     type TkType = TokenType;
 
@@ -154,21 +154,24 @@ impl<'a> Compiler<'a> {
     rules[TkType::Error.idx()] = ParseRule::new(None, None, Prec::None);
     rules[TkType::Eof.idx()] = ParseRule::new(None, None, Prec::None);
 
+    rules
+  };
+
+  pub fn new(chunk: &'a mut Chunk, source: &'src str) -> Self {
     Self {
-      scanner: Scanner::default(),
+      scanner: Scanner::new(source),
       parser: Parser::default(),
       chunk,
-      rules,
       string_constants: HashMap::new(),
       locals: Vec::new(),
       scope_depth: 0,
       innermost_loop_start: None,
       innermost_loop_scope_depth: 0,
+      break_jumps: Vec::new(),
     }
   }
 
-  pub fn compile(&mut self, source: &str) -> Result<(), InterpretError> {
-    self.scanner = Scanner::new(source);
+  pub fn compile(&mut self) -> Result<(), InterpretError> {
     self.advance();
 
     while !self.is_match(TokenType::Eof) {
@@ -186,7 +189,7 @@ impl<'a> Compiler<'a> {
   }
 
   fn advance(&mut self) {
-    self.parser.previous = self.parser.current.clone();
+    self.parser.previous = self.parser.current;
 
     loop {
       self.parser.current = self.scanner.scan_token();
@@ -195,8 +198,8 @@ impl<'a> Compiler<'a> {
         break;
       }
 
-      let message = self.parser.current.get_lexeme().to_string();
-      self.error_at_current(&message);
+      let message = self.parser.current.get_lexeme();
+      self.error_at_current(message);
     }
   }
 
@@ -311,7 +314,7 @@ impl<'a> Compiler<'a> {
 
   fn binary(&mut self, _can_assign: bool) {
     let operator_type = self.parser.previous.get_type();
-    let rule = self.get_rule(operator_type);
+    let rule = Self::get_rule(operator_type);
     self.parse_precedence(rule.precedence.next());
 
     match operator_type {
@@ -362,13 +365,12 @@ impl<'a> Compiler<'a> {
   }
 
   fn string(&mut self, _can_assign: bool) {
-    let len = self.parser.previous.get_lexeme().len();
-    self.emit_constant(Value::String(
-      self.parser.previous.get_lexeme()[1..(len - 1)].into(),
-    ));
+    let lexeme = self.parser.previous.get_lexeme();
+    let constant = self.identifier_constant(&lexeme[1..(lexeme.len() - 1)]);
+    self.emit_bytes(OpCode::Constant.into(), constant);
   }
 
-  fn named_variable(&mut self, name: &str, can_assign: bool) {
+  fn named_variable(&mut self, name: &'src str, can_assign: bool) {
     let (arg, get_op, set_op) = if let Some(arg) = self.resolve_local(name) {
       (arg, OpCode::GetLocal, OpCode::SetLocal)
     } else {
@@ -388,8 +390,8 @@ impl<'a> Compiler<'a> {
   }
 
   fn variable(&mut self, can_assign: bool) {
-    let name = self.parser.previous.get_lexeme().to_string();
-    self.named_variable(&name, can_assign);
+    let name = self.parser.previous.get_lexeme();
+    self.named_variable(name, can_assign);
   }
 
   fn unary(&mut self, _can_assign: bool) {
@@ -409,15 +411,15 @@ impl<'a> Compiler<'a> {
     self.advance();
     let can_assign = precedence <= Precedence::Assignment;
 
-    let prefix_rule = self.get_rule(self.parser.previous.get_type()).prefix;
+    let prefix_rule = Self::get_rule(self.parser.previous.get_type()).prefix;
     let Some(prefix_rule) = prefix_rule else {
       return self.error("Expect expression.");
     };
     prefix_rule(self, can_assign);
 
-    while precedence <= self.get_rule(self.parser.current.get_type()).precedence {
+    while precedence <= Self::get_rule(self.parser.current.get_type()).precedence {
       self.advance();
-      let infix_rule = self.get_rule(self.parser.previous.get_type()).infix;
+      let infix_rule = Self::get_rule(self.parser.previous.get_type()).infix;
       let Some(infix_rule) = infix_rule else {
         return;
       };
@@ -429,13 +431,13 @@ impl<'a> Compiler<'a> {
     }
   }
 
-  fn identifier_constant(&mut self, name: &str) -> u8 {
+  fn identifier_constant(&mut self, name: &'src str) -> u8 {
     if let Some(&v) = self.string_constants.get(name) {
       return v;
     }
 
-    let index = self.make_constant(Value::String(name.into()));
-    self.string_constants.insert(name.to_string(), index);
+    let index = self.make_constant(Value::string(name));
+    self.string_constants.insert(name, index);
     index
   }
 
@@ -453,7 +455,7 @@ impl<'a> Compiler<'a> {
     None
   }
 
-  fn add_local(&mut self, name: &str) {
+  fn add_local(&mut self, name: &'src str) {
     if u8::try_from(self.locals.len()).is_err() {
       return self.error("Too many local variables in function.");
     }
@@ -466,7 +468,7 @@ impl<'a> Compiler<'a> {
       return;
     }
 
-    let name = self.parser.previous.get_lexeme().to_string();
+    let name = self.parser.previous.get_lexeme();
     if self
       .locals
       .iter()
@@ -477,7 +479,7 @@ impl<'a> Compiler<'a> {
       self.error("Already a variable with this name in this scope.");
     }
 
-    self.add_local(&name);
+    self.add_local(name);
   }
 
   fn parse_variable(&mut self, error_message: &str) -> u8 {
@@ -488,8 +490,8 @@ impl<'a> Compiler<'a> {
       return 0;
     }
 
-    let lexeme_str = self.parser.previous.get_lexeme().to_string();
-    self.identifier_constant(&lexeme_str)
+    let lexeme_str = self.parser.previous.get_lexeme();
+    self.identifier_constant(lexeme_str)
   }
 
   fn mark_initialised(&mut self) {
@@ -515,8 +517,8 @@ impl<'a> Compiler<'a> {
     self.patch_jump(end_jump);
   }
 
-  fn get_rule(&self, token_type: TokenType) -> ParseRule<'a> {
-    self.rules[token_type.idx()]
+  fn get_rule(token_type: TokenType) -> ParseRule<'src, 'a> {
+    Self::RULES[token_type.idx()]
   }
 
   fn expression(&mut self) {
@@ -571,6 +573,7 @@ impl<'a> Compiler<'a> {
     let surrounding_loop_scope_depth = self.innermost_loop_scope_depth;
     self.innermost_loop_start = Some(self.chunk.get_count());
     self.innermost_loop_scope_depth = self.scope_depth;
+    self.break_jumps.push(usize::MAX);
 
     let exit_jump = if self.is_match(TokenType::Semicolon) {
       None
@@ -606,6 +609,12 @@ impl<'a> Compiler<'a> {
     if let Some(exit_jump) = exit_jump {
       self.patch_jump(exit_jump);
       self.emit_byte(OpCode::Pop.into());
+    }
+    while let Some(jump) = self.break_jumps.pop() {
+      if jump == usize::MAX {
+        break;
+      }
+      self.patch_jump(jump);
     }
 
     self.innermost_loop_start = surrounding_loop_start;
@@ -646,6 +655,7 @@ impl<'a> Compiler<'a> {
     let surrounding_loop_scope_depth = self.innermost_loop_scope_depth;
     self.innermost_loop_start = Some(loop_start);
     self.innermost_loop_scope_depth = self.scope_depth;
+    self.break_jumps.push(usize::MAX);
 
     self.consume(TokenType::LeftBracket, "Expect '(' after 'while'.");
     self.expression();
@@ -658,6 +668,12 @@ impl<'a> Compiler<'a> {
 
     self.patch_jump(exit_jump);
     self.emit_byte(OpCode::Pop.into());
+    while let Some(jump) = self.break_jumps.pop() {
+      if jump == usize::MAX {
+        break;
+      }
+      self.patch_jump(jump);
+    }
 
     self.innermost_loop_start = surrounding_loop_start;
     self.innermost_loop_scope_depth = surrounding_loop_scope_depth;
@@ -685,6 +701,26 @@ impl<'a> Compiler<'a> {
     }
   }
 
+  fn break_statement(&mut self) {
+    if self.innermost_loop_start.is_none() {
+      return self.error("Can't use 'break' outside of a loop.");
+    }
+
+    self.consume(TokenType::Semicolon, "Expect ';' after 'break'.");
+
+    // discard any locals created inside the loop
+    (0..self
+      .locals
+      .iter()
+      .rev()
+      .take_while(|l| l.depth.is_none_or(|d| d > self.innermost_loop_scope_depth))
+      .count())
+      .for_each(|_| self.emit_byte(OpCode::Pop.into()));
+
+    let jump = self.emit_jump(OpCode::Jump.into());
+    self.break_jumps.push(jump);
+  }
+
   fn synchronise(&mut self) {
     self.parser.panic_mode = false;
 
@@ -701,6 +737,7 @@ impl<'a> Compiler<'a> {
         TokenType::If,
         TokenType::While,
         TokenType::Print,
+        TokenType::Break,
         TokenType::Continue,
         TokenType::Return,
       ]) {
@@ -736,6 +773,8 @@ impl<'a> Compiler<'a> {
       self.begin_scope();
       self.block();
       self.end_scope();
+    } else if self.is_match(TokenType::Break) {
+      self.break_statement();
     } else if self.is_match(TokenType::Continue) {
       self.continue_statement();
     } else {
@@ -744,16 +783,16 @@ impl<'a> Compiler<'a> {
   }
 
   fn error_at_current(&mut self, message: &str) {
-    let current = self.parser.current.clone();
+    let current = self.parser.current;
     self.error_at(&current, message);
   }
 
   fn error(&mut self, message: &str) {
-    let previous = self.parser.previous.clone();
+    let previous = self.parser.previous;
     self.error_at(&previous, message);
   }
 
-  fn error_at(&mut self, token: &Token, message: &str) {
+  fn error_at(&mut self, token: &Token<'src>, message: &str) {
     if self.parser.panic_mode {
       return;
     }
@@ -774,16 +813,13 @@ impl<'a> Compiler<'a> {
   }
 }
 
-struct Local {
-  name: String,
+struct Local<'src> {
+  name: &'src str,
   depth: Option<usize>,
 }
 
-impl Local {
-  fn new(name: &str, depth: Option<usize>) -> Self {
-    Self {
-      name: name.to_string(),
-      depth,
-    }
+impl<'src> Local<'src> {
+  fn new(name: &'src str, depth: Option<usize>) -> Self {
+    Self { name, depth }
   }
 }

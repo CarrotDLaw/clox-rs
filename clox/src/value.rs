@@ -6,12 +6,16 @@ use std::rc::Rc;
 pub enum Value {
   Boolean(bool),
   Number(f64),
-  String(Rc<str>),
+  String(Rc<String>),
   Nil,
   Return,
 }
 
 impl Value {
+  pub fn string(s: &str) -> Self {
+    Self::String(Rc::new(s.to_string()))
+  }
+
   pub fn is_number(&self) -> bool {
     matches!(self, Self::Number(_))
   }
@@ -43,7 +47,17 @@ impl ops::Add for Value {
   fn add(self, rhs: Self) -> Self::Output {
     match (self, rhs) {
       (Self::Number(a), Self::Number(b)) => Self::Number(a + b),
-      (Self::String(a), Self::String(b)) => Self::String(format!("{a}{b}").into()),
+      (Self::String(mut a), Self::String(b)) => {
+        if let Some(s) = Rc::get_mut(&mut a) {
+          s.push_str(&b);
+          Self::String(a)
+        } else {
+          let mut s = String::with_capacity(a.len() + b.len());
+          s.push_str(&a);
+          s.push_str(&b);
+          Self::String(Rc::new(s))
+        }
+      }
       _ => unreachable!(),
     }
   }
