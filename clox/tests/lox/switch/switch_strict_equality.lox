@@ -1,0 +1,8 @@
+switch (false) {
+  case 0:
+    print "zero";
+  case nil:
+    print "nil";
+  case false:
+    print "false";
+}

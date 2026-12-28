@@ -1,0 +1,7 @@
+var s = "hi";
+switch (s + "!") {
+  case "bye!":
+    print "bye";
+  case "hi!":
+    print "greeting";
+}

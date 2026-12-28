@@ -1,0 +1,5 @@
+switch (1) {
+  print "before";
+  case 1:
+    print "one";
+}

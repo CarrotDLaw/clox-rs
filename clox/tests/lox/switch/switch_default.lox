@@ -1,0 +1,9 @@
+var a = 99;
+switch (a) {
+  case 1:
+    print "one";
+  case 2:
+    print "two";
+  default:
+    print "default";
+}

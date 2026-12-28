@@ -1,5 +1,3 @@
-use std::fmt;
-
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Token<'src> {
   tk_type: TokenType,
@@ -37,12 +35,6 @@ impl<'src> Token<'src> {
   }
 }
 
-impl fmt::Display for Token<'_> {
-  fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-    write!(f, "{:?} {}", self.tk_type, self.lexeme)
-  }
-}
-
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub enum TokenType {
   LeftBracket,
@@ -53,6 +45,7 @@ pub enum TokenType {
   Dot,
   Minus,
   Plus,
+  Colon,
   Semicolon,
   Slash,
   Star,
@@ -86,6 +79,9 @@ pub enum TokenType {
   Break,
   Continue,
   Error,
+  Switch,
+  Case,
+  Default,
   #[default]
   Eof,
 }

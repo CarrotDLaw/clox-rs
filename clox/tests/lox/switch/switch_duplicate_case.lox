@@ -1,0 +1,8 @@
+switch (2) {
+  case 2:
+    print "first two";
+  case 2:
+    print "second two";
+  default:
+    print "default";
+}

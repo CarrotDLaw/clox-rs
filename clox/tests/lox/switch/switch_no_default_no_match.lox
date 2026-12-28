@@ -1,0 +1,7 @@
+switch (99) {
+  case 1:
+    print "nope";
+  case 2:
+    print "still nope";
+}
+print "after";

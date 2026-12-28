@@ -1,0 +1,13 @@
+// switch inside a loop covering every case and default
+for (var i = 0; i < 4; i = i + 1) {
+  switch (i) {
+    case 0:
+      print "zero";
+    case 1:
+      print "one";
+    case 2:
+      print "two";
+    default:
+      print "other";
+  }
+}

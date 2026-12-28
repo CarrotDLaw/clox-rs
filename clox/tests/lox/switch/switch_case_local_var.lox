@@ -1,0 +1,9 @@
+var s = "hi";
+switch (s + "!") {
+  case "hi!":
+    print "greeting";
+    {
+      var msg = "multiple statements";
+      print msg;
+    }
+}

@@ -154,6 +154,10 @@ impl Vm {
           let offset = self.read_short();
           self.ip -= usize::from(offset);
         }
+        OpCode::Dup => {
+          let v = self.peek(0).clone();
+          self.stack.push(v);
+        }
         OpCode::Return => {
           let v = self.pop();
           return Ok(v);

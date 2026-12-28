@@ -38,6 +38,7 @@ impl<'src> Scanner<'src> {
       b'-' => self.make_token(TokenType::Minus),
       b'*' => self.make_token(TokenType::Star),
       b'/' => self.make_token(TokenType::Slash),
+      b':' => self.make_token(TokenType::Colon),
       b';' => self.make_token(TokenType::Semicolon),
       b'!' => {
         if self.is_match(b'=') {
@@ -157,7 +158,7 @@ impl<'src> Scanner<'src> {
     )
   }
 
-  fn make_error_token(&self, message: &'static str) -> Token<'src> {
+  fn make_error_token(&self, message: &'src str) -> Token<'src> {
     Token::new(TokenType::Error, message, self.line)
   }
 
@@ -217,6 +218,9 @@ impl MatchIdentifier for str {
       "while" => TokenType::While,
       "break" => TokenType::Break,
       "continue" => TokenType::Continue,
+      "switch" => TokenType::Switch,
+      "case" => TokenType::Case,
+      "default" => TokenType::Default,
       _ => TokenType::Identifier,
     }
   }

@@ -1,0 +1,16 @@
+var outer = 1;
+var inner = 2;
+switch (outer) {
+  case 1:
+    print "outer 1";
+    switch (inner) {
+      case 1:
+        print "inner 1";
+      case 2:
+        print "inner 2";
+    }
+    print "after inner";
+  case 2:
+    print "outer 2";
+}
+print "done";

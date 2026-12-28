@@ -122,6 +122,7 @@ impl Chunk {
       OpCode::Jump => self.jump_instruction("OP_JUMP", 1, offset),
       OpCode::JumpIfFalse => self.jump_instruction("OP_JUMP_IF_FALSE", 1, offset),
       OpCode::Loop => self.jump_instruction("OP_LOOP", -1, offset),
+      OpCode::Dup => Self::simple_instruction("OP_DUP", offset),
       OpCode::Return => Self::simple_instruction("OP_RETURN", offset),
     }
   }
@@ -198,6 +199,7 @@ define_opcodes! {
   Jump,
   JumpIfFalse,
   Loop,
+  Dup,
   Return,
 }
 

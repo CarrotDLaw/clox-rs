@@ -721,6 +721,90 @@ impl<'src, 'a> Compiler<'src, 'a> {
     self.break_jumps.push(jump);
   }
 
+  fn switch_statement(&mut self) {
+    #[derive(PartialEq)]
+    enum State {
+      BeforeCases,
+      BeforeDefault,
+      AfterDefault,
+    }
+
+    self.consume(TokenType::LeftBracket, "Expect '(' after 'switch'.");
+    self.expression();
+    self.consume(TokenType::RightBracket, "Expect ')' after value.");
+    self.consume(TokenType::LeftBrace, "Expect '{' before switch cases.");
+
+    self.begin_scope();
+    self.add_local("");
+    self.mark_initialised();
+
+    let mut state = State::BeforeCases;
+    let mut case_ends = Vec::new();
+    let mut previous_case_skip = None;
+
+    while !self.is_match(TokenType::RightBrace) && !self.parser.current.has_type(TokenType::Eof) {
+      if self.is_match(TokenType::Case) || self.is_match(TokenType::Default) {
+        let case = self.parser.previous;
+
+        if state == State::AfterDefault {
+          self.error("Can't have another case or default after the default case.");
+        }
+
+        if state == State::BeforeDefault {
+          // at the end of the previous case, jump over the others
+          case_ends.push(self.emit_jump(OpCode::Jump.into()));
+
+          // patch its condition to jump to the next case (this one)
+          if let Some(skip) = previous_case_skip.take() {
+            self.patch_jump(skip);
+          }
+          self.emit_byte(OpCode::Pop.into());
+        }
+
+        if case.has_type(TokenType::Case) {
+          state = State::BeforeDefault;
+
+          // see if the case is equal to the value
+          self.emit_byte(OpCode::Dup.into());
+          self.expression();
+
+          self.consume(TokenType::Colon, "Expect ':' after case value.");
+
+          self.emit_byte(OpCode::Equal.into());
+          previous_case_skip = Some(self.emit_jump(OpCode::JumpIfFalse.into()));
+
+          // pop the comparison result
+          self.emit_byte(OpCode::Pop.into());
+        } else {
+          state = State::AfterDefault;
+          self.consume(TokenType::Colon, "Expect ':' after default.");
+          previous_case_skip = None;
+        }
+      } else {
+        // otherwise, it's a statement inside the current case
+        if state == State::BeforeCases {
+          self.error("Can't have statements before any case.");
+        }
+        self.statement();
+      }
+    }
+
+    // if we ended without a default case, patch its condition jump
+    if state == State::BeforeDefault {
+      if let Some(skip) = previous_case_skip.take() {
+        self.patch_jump(skip);
+      }
+      self.emit_byte(OpCode::Pop.into());
+    }
+
+    // patch all the case jumps to the end
+    for x in case_ends {
+      self.patch_jump(x);
+    }
+
+    self.end_scope();
+  }
+
   fn synchronise(&mut self) {
     self.parser.panic_mode = false;
 
@@ -777,6 +861,8 @@ impl<'src, 'a> Compiler<'src, 'a> {
       self.break_statement();
     } else if self.is_match(TokenType::Continue) {
       self.continue_statement();
+    } else if self.is_match(TokenType::Switch) {
+      self.switch_statement();
     } else {
       self.expression_statement();
     }

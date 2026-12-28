@@ -1,0 +1,5 @@
+if (false) {
+  print "then";
+} else {
+  print "else";
+}
