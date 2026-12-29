@@ -3,7 +3,7 @@ use std::num::TryFromIntError;
 use crate::value::Value;
 use crate::value::ValueArray;
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, PartialOrd)]
 pub struct Chunk {
   code: Vec<u8>,
   lines: Vec<u32>,
@@ -81,7 +81,7 @@ impl Chunk {
     feature = "debug_print_code",
     not(any(debug_assertions, feature = "debug_trace_execution"))
   ))]
-  pub fn disassemble_chunk(&mut self, name: &str) {
+  pub fn disassemble_chunk(&self, name: &str) {
     println!("== {name} ==");
 
     let mut offset = 0;

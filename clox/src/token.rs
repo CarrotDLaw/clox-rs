@@ -14,15 +14,15 @@ impl<'src> Token<'src> {
     }
   }
 
-  pub fn get_type(&self) -> TokenType {
+  pub fn tk_type(&self) -> TokenType {
     self.tk_type
   }
 
-  pub fn get_lexeme(&self) -> &'src str {
+  pub fn lexeme(&self) -> &'src str {
     self.lexeme
   }
 
-  pub fn get_line(&self) -> u32 {
+  pub fn line(&self) -> u32 {
     self.line
   }
 

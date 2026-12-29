@@ -1,10 +1,18 @@
+mod chunk;
+mod compiler;
+mod function;
+mod scanner;
+mod token;
+mod value;
+mod vm;
+
 use std::env;
 use std::fs;
 use std::io;
 use std::io::Write as _;
 use std::process::ExitCode;
 
-use clox::Vm;
+use crate::vm::Vm;
 
 fn main() -> ExitCode {
   let args = env::args().collect::<Vec<String>>();
