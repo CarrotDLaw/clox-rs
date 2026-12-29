@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use crate::chunk::Chunk;
 use crate::chunk::OpCode;
+use crate::function::Function;
 use crate::scanner::Scanner;
 use crate::token::Token;
 use crate::token::TokenType;
@@ -69,19 +69,19 @@ impl Precedence {
   // }
 }
 
-type ParseFn<'src, 'a> = fn(&mut Compiler<'src, 'a>, bool);
+type ParseFn<'src> = fn(&mut Compiler<'src>, bool);
 
 #[derive(Copy, Clone)]
-struct ParseRule<'src, 'a> {
-  prefix: Option<ParseFn<'src, 'a>>,
-  infix: Option<ParseFn<'src, 'a>>,
+struct ParseRule<'src> {
+  prefix: Option<ParseFn<'src>>,
+  infix: Option<ParseFn<'src>>,
   precedence: Precedence,
 }
 
-impl<'src, 'a> ParseRule<'src, 'a> {
+impl<'src> ParseRule<'src> {
   const fn new(
-    prefix: Option<ParseFn<'src, 'a>>,
-    infix: Option<ParseFn<'src, 'a>>,
+    prefix: Option<ParseFn<'src>>,
+    infix: Option<ParseFn<'src>>,
     precedence: Precedence,
   ) -> Self {
     Self {
@@ -92,10 +92,11 @@ impl<'src, 'a> ParseRule<'src, 'a> {
   }
 }
 
-pub struct Compiler<'src, 'a> {
+pub struct Compiler<'src> {
   scanner: Scanner<'src>,
   parser: Parser<'src>,
-  chunk: &'a mut Chunk,
+  // chunk: &'a mut Chunk,
+  function: Function,
   string_constants: HashMap<&'src str, u8>,
   locals: Vec<Local<'src>>,
   scope_depth: usize,
@@ -104,8 +105,8 @@ pub struct Compiler<'src, 'a> {
   break_jumps: Vec<usize>,
 }
 
-impl<'src, 'a> Compiler<'src, 'a> {
-  const RULES: [ParseRule<'src, 'a>; TokenType::Eof.idx() + 1] = {
+impl<'src> Compiler<'src> {
+  const RULES: [ParseRule<'src>; TokenType::Eof.idx() + 1] = {
     type Prec = Precedence;
     type TkType = TokenType;
 
@@ -157,13 +158,13 @@ impl<'src, 'a> Compiler<'src, 'a> {
     rules
   };
 
-  pub fn new(chunk: &'a mut Chunk, source: &'src str) -> Self {
+  pub fn new(source: &'src str) -> Self {
     Self {
       scanner: Scanner::new(source),
       parser: Parser::default(),
-      chunk,
+      function: Function::new(),
       string_constants: HashMap::new(),
-      locals: Vec::new(),
+      locals: Vec::from([Local::new("", Some(0))]),
       scope_depth: 0,
       innermost_loop_start: None,
       innermost_loop_scope_depth: 0,
@@ -171,7 +172,7 @@ impl<'src, 'a> Compiler<'src, 'a> {
     }
   }
 
-  pub fn compile(&mut self) -> Result<(), InterpretError> {
+  pub fn compile(mut self) -> Result<Function, InterpretError> {
     self.advance();
 
     while !self.is_match(TokenType::Eof) {
@@ -182,10 +183,10 @@ impl<'src, 'a> Compiler<'src, 'a> {
     self.end_compiler();
 
     if self.parser.had_error {
-      Err(InterpretError::CompileError)
-    } else {
-      Ok(())
+      return Err(InterpretError::CompileError);
     }
+
+    Ok(self.function)
   }
 
   fn advance(&mut self) {
@@ -198,7 +199,7 @@ impl<'src, 'a> Compiler<'src, 'a> {
         break;
       }
 
-      let message = self.parser.current.get_lexeme();
+      let message = self.parser.current.lexeme();
       self.error_at_current(message);
     }
   }
@@ -221,7 +222,10 @@ impl<'src, 'a> Compiler<'src, 'a> {
   }
 
   fn emit_byte(&mut self, byte: u8) {
-    self.chunk.write(byte, self.parser.previous.get_line());
+    self
+      .function
+      .chunk_mut()
+      .write(byte, self.parser.previous.line());
   }
 
   fn emit_bytes(&mut self, byte1: u8, byte2: u8) {
@@ -229,11 +233,11 @@ impl<'src, 'a> Compiler<'src, 'a> {
     self.emit_byte(byte2);
   }
 
-  #[allow(clippy::cast_possible_truncation)]
+  #[expect(clippy::cast_possible_truncation)]
   fn emit_loop(&mut self, loop_start: usize) {
     self.emit_byte(OpCode::Loop.into());
 
-    let offset = self.chunk.get_count() - loop_start + 2;
+    let offset = self.function.chunk().get_count() - loop_start + 2;
     if offset > u16::MAX.into() {
       self.error("Loop body too large.");
     }
@@ -247,7 +251,7 @@ impl<'src, 'a> Compiler<'src, 'a> {
     self.emit_byte(instruction);
     self.emit_byte(u8::MAX);
     self.emit_byte(u8::MAX);
-    self.chunk.get_count() - 2
+    self.function.chunk().get_count() - 2
   }
 
   fn emit_return(&mut self) {
@@ -255,7 +259,7 @@ impl<'src, 'a> Compiler<'src, 'a> {
   }
 
   fn make_constant(&mut self, value: Value) -> u8 {
-    let constant = self.chunk.add_constant(value);
+    let constant = self.function.chunk_mut().add_constant(value);
     constant.unwrap_or_else(|_| {
       self.error("Too many constants in one chunk.");
       0
@@ -267,17 +271,17 @@ impl<'src, 'a> Compiler<'src, 'a> {
     self.emit_bytes(OpCode::Constant.into(), constant);
   }
 
-  #[allow(clippy::cast_possible_truncation)]
+  #[expect(clippy::cast_possible_truncation)]
   fn patch_jump(&mut self, offset: usize) {
-    let jump = self.chunk.get_count() - offset - 2;
+    let jump = self.function.chunk().get_count() - offset - 2;
 
     if jump > u16::MAX.into() {
       self.error("Too much code to jump over.");
     }
 
     let [hi, lo] = (jump as u16).to_be_bytes();
-    self.chunk.write_at(offset, hi);
-    self.chunk.write_at(offset + 1, lo);
+    self.function.chunk_mut().write_at(offset, hi);
+    self.function.chunk_mut().write_at(offset + 1, lo);
   }
 
   fn end_compiler(&mut self) {
@@ -289,7 +293,10 @@ impl<'src, 'a> Compiler<'src, 'a> {
     ))]
     {
       if !self.parser.had_error {
-        self.chunk.disassemble_chunk("code");
+        self
+          .function
+          .chunk()
+          .disassemble_chunk(self.function.name());
       }
     }
   }
@@ -313,7 +320,7 @@ impl<'src, 'a> Compiler<'src, 'a> {
   }
 
   fn binary(&mut self, _can_assign: bool) {
-    let operator_type = self.parser.previous.get_type();
+    let operator_type = self.parser.previous.tk_type();
     let rule = Self::get_rule(operator_type);
     self.parse_precedence(rule.precedence.next());
 
@@ -333,7 +340,7 @@ impl<'src, 'a> Compiler<'src, 'a> {
   }
 
   fn literal(&mut self, _can_assign: bool) {
-    match self.parser.previous.get_type() {
+    match self.parser.previous.tk_type() {
       TokenType::False => self.emit_byte(OpCode::False.into()),
       TokenType::True => self.emit_byte(OpCode::True.into()),
       TokenType::Nil => self.emit_byte(OpCode::Nil.into()),
@@ -347,7 +354,7 @@ impl<'src, 'a> Compiler<'src, 'a> {
   }
 
   fn number(&mut self, _can_assign: bool) {
-    let Ok(value) = self.parser.previous.get_lexeme().parse::<f64>() else {
+    let Ok(value) = self.parser.previous.lexeme().parse::<f64>() else {
       return;
     };
     self.emit_constant(Value::Number(value));
@@ -365,7 +372,7 @@ impl<'src, 'a> Compiler<'src, 'a> {
   }
 
   fn string(&mut self, _can_assign: bool) {
-    let lexeme = self.parser.previous.get_lexeme();
+    let lexeme = self.parser.previous.lexeme();
     let constant = self.identifier_constant(&lexeme[1..(lexeme.len() - 1)]);
     self.emit_bytes(OpCode::Constant.into(), constant);
   }
@@ -390,12 +397,12 @@ impl<'src, 'a> Compiler<'src, 'a> {
   }
 
   fn variable(&mut self, can_assign: bool) {
-    let name = self.parser.previous.get_lexeme();
+    let name = self.parser.previous.lexeme();
     self.named_variable(name, can_assign);
   }
 
   fn unary(&mut self, _can_assign: bool) {
-    let operator_type = self.parser.previous.get_type();
+    let operator_type = self.parser.previous.tk_type();
 
     // compile the operand
     self.parse_precedence(Precedence::Unary);
@@ -411,15 +418,15 @@ impl<'src, 'a> Compiler<'src, 'a> {
     self.advance();
     let can_assign = precedence <= Precedence::Assignment;
 
-    let prefix_rule = Self::get_rule(self.parser.previous.get_type()).prefix;
+    let prefix_rule = Self::get_rule(self.parser.previous.tk_type()).prefix;
     let Some(prefix_rule) = prefix_rule else {
       return self.error("Expect expression.");
     };
     prefix_rule(self, can_assign);
 
-    while precedence <= Self::get_rule(self.parser.current.get_type()).precedence {
+    while precedence <= Self::get_rule(self.parser.current.tk_type()).precedence {
       self.advance();
-      let infix_rule = Self::get_rule(self.parser.previous.get_type()).infix;
+      let infix_rule = Self::get_rule(self.parser.previous.tk_type()).infix;
       let Some(infix_rule) = infix_rule else {
         return;
       };
@@ -468,7 +475,7 @@ impl<'src, 'a> Compiler<'src, 'a> {
       return;
     }
 
-    let name = self.parser.previous.get_lexeme();
+    let name = self.parser.previous.lexeme();
     if self
       .locals
       .iter()
@@ -490,7 +497,7 @@ impl<'src, 'a> Compiler<'src, 'a> {
       return 0;
     }
 
-    let lexeme_str = self.parser.previous.get_lexeme();
+    let lexeme_str = self.parser.previous.lexeme();
     self.identifier_constant(lexeme_str)
   }
 
@@ -517,7 +524,7 @@ impl<'src, 'a> Compiler<'src, 'a> {
     self.patch_jump(end_jump);
   }
 
-  fn get_rule(token_type: TokenType) -> ParseRule<'src, 'a> {
+  fn get_rule(token_type: TokenType) -> ParseRule<'src> {
     Self::RULES[token_type.idx()]
   }
 
@@ -571,7 +578,7 @@ impl<'src, 'a> Compiler<'src, 'a> {
 
     let surrounding_loop_start = self.innermost_loop_start;
     let surrounding_loop_scope_depth = self.innermost_loop_scope_depth;
-    self.innermost_loop_start = Some(self.chunk.get_count());
+    self.innermost_loop_start = Some(self.function.chunk().get_count());
     self.innermost_loop_scope_depth = self.scope_depth;
     self.break_jumps.push(usize::MAX);
 
@@ -590,7 +597,7 @@ impl<'src, 'a> Compiler<'src, 'a> {
 
     if !self.is_match(TokenType::RightBracket) {
       let body_jump = self.emit_jump(OpCode::Jump.into());
-      let increment_start = self.chunk.get_count();
+      let increment_start = self.function.chunk().get_count();
       self.expression();
       self.emit_byte(OpCode::Pop.into());
       self.consume(TokenType::RightBracket, "Expect ')' after for clauses.");
@@ -650,7 +657,7 @@ impl<'src, 'a> Compiler<'src, 'a> {
   }
 
   fn while_statement(&mut self) {
-    let loop_start = self.chunk.get_count();
+    let loop_start = self.function.chunk().get_count();
     let surrounding_loop_start = self.innermost_loop_start;
     let surrounding_loop_scope_depth = self.innermost_loop_scope_depth;
     self.innermost_loop_start = Some(loop_start);
@@ -884,14 +891,14 @@ impl<'src, 'a> Compiler<'src, 'a> {
     }
 
     self.parser.panic_mode = true;
-    eprint!("[line {}] Error", token.get_line());
+    eprint!("[line {}] Error", token.line());
 
     if token.has_type(TokenType::Eof) {
       eprint!(" at end");
     } else if token.has_type(TokenType::Error) {
       // nothing
     } else {
-      eprint!(" at '{}'", token.get_lexeme());
+      eprint!(" at '{}'", token.lexeme());
     }
 
     eprintln!(": {message}");

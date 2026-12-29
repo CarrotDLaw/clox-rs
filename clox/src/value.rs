@@ -2,11 +2,14 @@ use std::fmt;
 use std::ops;
 use std::rc::Rc;
 
+use crate::function::Function;
+
 #[derive(Clone, Debug, PartialEq, PartialOrd)]
 pub enum Value {
   Boolean(bool),
   Number(f64),
   String(Rc<String>),
+  Function(Rc<Function>),
   Nil,
   Return,
 }
@@ -14,6 +17,10 @@ pub enum Value {
 impl Value {
   pub fn string(s: &str) -> Self {
     Self::String(Rc::new(s.to_string()))
+  }
+
+  pub fn is_function(&self) -> bool {
+    matches!(self, Self::Function(_))
   }
 
   pub fn is_number(&self) -> bool {
@@ -31,6 +38,7 @@ impl fmt::Display for Value {
       Value::Boolean(b) => write!(f, "{b}"),
       Value::Number(n) => write!(f, "{n}"),
       Value::String(s) => write!(f, "{s}"),
+      Value::Function(func) => write!(f, "{func}"),
       Value::Nil => write!(f, "nil"),
       Value::Return => Ok(()),
     }
@@ -103,7 +111,7 @@ impl ops::Neg for Value {
   }
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, PartialOrd)]
 pub struct ValueArray {
   values: Vec<Value>,
 }
