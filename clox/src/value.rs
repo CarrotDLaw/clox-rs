@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use crate::function::Function;
 
-#[derive(Clone, Debug, PartialEq, PartialOrd)]
+#[derive(Clone, Debug)]
 pub enum Value {
   Boolean(bool),
   Number(f64),
@@ -29,6 +29,19 @@ impl Value {
 
   pub fn is_falsy(&self) -> bool {
     matches!(self, Self::Nil | Self::Boolean(false))
+  }
+}
+
+impl PartialEq for Value {
+  fn eq(&self, other: &Self) -> bool {
+    match (self, other) {
+      (Self::Boolean(a), Self::Boolean(b)) => a == b,
+      (Self::Number(a), Self::Number(b)) => a == b,
+      (Self::String(a), Self::String(b)) => a == b,
+      (Self::Function(a), Self::Function(b)) => Rc::ptr_eq(a, b),
+      (Self::Nil, Self::Nil) | (Self::Return, Self::Return) => true,
+      _ => false,
+    }
   }
 }
 
@@ -111,7 +124,7 @@ impl ops::Neg for Value {
   }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Default)]
 pub struct ValueArray {
   values: Vec<Value>,
 }

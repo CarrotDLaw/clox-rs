@@ -3,7 +3,7 @@ use std::num::TryFromIntError;
 use crate::value::Value;
 use crate::value::ValueArray;
 
-#[derive(Clone, Debug, Default, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Default)]
 pub struct Chunk {
   code: Vec<u8>,
   lines: Vec<u32>,

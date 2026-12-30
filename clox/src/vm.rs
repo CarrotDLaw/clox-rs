@@ -2,40 +2,53 @@ use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 
-use crate::chunk::Chunk;
 use crate::chunk::OpCode;
 use crate::compiler::Compiler;
+use crate::function::Function;
 use crate::value::Value;
+
+struct CallFrame {
+  function: Rc<Function>,
+  ip: usize,
+  // the first slot that a function can use
+  slot_offset: usize,
+}
+
+impl CallFrame {
+  fn new(function: Rc<Function>, ip: usize, slot_offset: usize) -> Self {
+    Self {
+      function,
+      ip,
+      slot_offset,
+    }
+  }
+}
 
 #[derive(Default)]
 pub struct Vm {
-  ip: usize,
+  frames: Vec<CallFrame>,
   stack: Vec<Value>,
-  chunk: Chunk,
   globals: HashMap<Rc<String>, Value>,
 }
 
 impl Vm {
+  const FRAMES_MAX: usize = 64;
+  const STACK_MAX: usize = Self::FRAMES_MAX * (u8::MAX as usize + 1);
+
   pub fn new() -> Self {
     Self {
-      ip: 0,
-      stack: Vec::new(),
-      chunk: Chunk::new(),
-      globals: HashMap::new(),
+      frames: Vec::with_capacity(Self::FRAMES_MAX),
+      stack: Vec::with_capacity(Self::STACK_MAX),
+      globals: HashMap::with_capacity(Self::FRAMES_MAX),
     }
   }
 
   pub fn interpret(&mut self, source: &str) -> Result<Value, InterpretError> {
-    let mut chunk = Chunk::new();
-    let mut compiler = Compiler::new(&mut chunk, source);
-    compiler.compile()?;
+    let function = Rc::new(Compiler::new(source).compile()?);
 
-    self.run_chunk(chunk)
-  }
+    self.stack.push(Value::Function(Rc::clone(&function)));
+    self.frames.push(CallFrame::new(function, 0, 0));
 
-  fn run_chunk(&mut self, chunk: Chunk) -> Result<Value, InterpretError> {
-    self.ip = 0;
-    self.chunk = chunk;
     self.run()
   }
 
@@ -49,7 +62,11 @@ impl Vm {
           print!("[ {slot} ]");
         }
         println!();
-        self.chunk.disassemble_instruction(self.ip);
+        self
+          .frame()
+          .function
+          .chunk()
+          .disassemble_instruction(self.frame().ip);
       }
 
       let instruction = self.read_byte().into();
@@ -67,15 +84,18 @@ impl Vm {
         }
         OpCode::GetLocal => {
           let slot = self.read_byte();
-          self.stack.push(self.stack[usize::from(slot)].clone());
+          self
+            .stack
+            .push(self.stack[self.frame().slot_offset + usize::from(slot)].clone());
         }
         OpCode::SetLocal => {
           let slot = self.read_byte();
-          self.stack[usize::from(slot)] = self.peek(0).clone();
+          let slot_offset = self.frame().slot_offset;
+          self.stack[slot_offset + usize::from(slot)] = self.peek(0).clone();
         }
         OpCode::GetGlobal => {
           let index = self.read_byte();
-          let Value::String(name) = self.chunk.get_constant(index.into()) else {
+          let Value::String(name) = self.frame().function.chunk().get_constant(index.into()) else {
             unreachable!();
           };
           if let Some(v) = self.globals.get(name.as_ref()) {
@@ -87,21 +107,22 @@ impl Vm {
         }
         OpCode::DefineGlobal => {
           let index = self.read_byte();
-          let Value::String(name) = self.chunk.get_constant(index.into()) else {
+          let Value::String(name) = self.frame().function.chunk().get_constant(index.into()) else {
             unreachable!();
           };
+          let name = Rc::clone(name);
           let value = self.stack.pop().unwrap_or(Value::Return);
-          self.globals.insert(Rc::clone(name), value);
+          self.globals.insert(name, value);
         }
         OpCode::SetGlobal => {
           let index = self.read_byte();
-          let Value::String(name) = self.chunk.get_constant(index.into()) else {
+          let Value::String(name) = self.frame().function.chunk().get_constant(index.into()) else {
             unreachable!();
           };
+          let name = Rc::clone(name);
           if let Some(v) = self.globals.get_mut(name.as_ref()) {
             v.clone_from(&self.stack[self.stack.len() - 1]);
           } else {
-            let name = Rc::clone(name);
             return Err(self.runtime_error(format!("Undefined variable '{name}'.")));
           }
         }
@@ -142,17 +163,17 @@ impl Vm {
         }
         OpCode::Jump => {
           let offset = self.read_short();
-          self.ip += usize::from(offset);
+          self.frame_mut().ip += usize::from(offset);
         }
         OpCode::JumpIfFalse => {
           let offset = self.read_short();
           if self.peek(0).is_falsy() {
-            self.ip += usize::from(offset);
+            self.frame_mut().ip += usize::from(offset);
           }
         }
         OpCode::Loop => {
           let offset = self.read_short();
-          self.ip -= usize::from(offset);
+          self.frame_mut().ip -= usize::from(offset);
         }
         OpCode::Dup => {
           let v = self.peek(0).clone();
@@ -176,6 +197,7 @@ impl Vm {
 
   fn reset_stack(&mut self) {
     self.stack.clear();
+    self.frames.clear();
   }
 
   fn binary_op<F: FnOnce(f64, f64) -> Value>(
@@ -194,28 +216,41 @@ impl Vm {
   }
 
   fn read_byte(&mut self) -> u8 {
-    self.ip += 1;
-    self.chunk.read_byte(self.ip - 1)
+    self.frame_mut().ip += 1;
+    self.frame().function.chunk().read_byte(self.frame().ip - 1)
   }
 
   fn read_short(&mut self) -> u16 {
-    self.ip += 2;
-    self.chunk.get_jump_offset(self.ip - 2)
+    self.frame_mut().ip += 2;
+    self
+      .frame()
+      .function
+      .chunk()
+      .get_jump_offset(self.frame().ip - 2)
   }
 
   fn read_constant(&mut self) -> &Value {
-    let index = self.chunk.read_byte(self.ip);
-    self.ip += 1;
-    self.chunk.get_constant(index.into())
+    let index = self.frame().function.chunk().read_byte(self.frame().ip);
+    self.frame_mut().ip += 1;
+    self.frame().function.chunk().get_constant(index.into())
   }
 
   fn runtime_error<T: fmt::Display>(&mut self, err_msg: T) -> InterpretError {
-    let line = self.chunk.get_line(self.ip - 1);
+    let line = self.frame().function.chunk().get_line(self.frame().ip - 1);
     eprintln!("{err_msg}");
     eprintln!("[line {line}] in script");
     self.reset_stack();
 
     InterpretError::RuntimeError
+  }
+  #[expect(clippy::unwrap_used)]
+  fn frame(&self) -> &CallFrame {
+    self.frames.last().unwrap()
+  }
+
+  #[expect(clippy::unwrap_used)]
+  fn frame_mut(&mut self) -> &mut CallFrame {
+    self.frames.last_mut().unwrap()
   }
 }
 
@@ -238,6 +273,19 @@ impl InterpretError {
 #[cfg(test)]
 mod test {
   use super::*;
+  use crate::chunk::Chunk;
+
+  impl Vm {
+    fn run_test_chunk(&mut self, chunk: Chunk) -> Result<Value, InterpretError> {
+      let mut function = Function::new();
+      *function.chunk_mut() = chunk;
+      let function = Rc::new(function);
+
+      self.stack.push(Value::Function(Rc::clone(&function)));
+      self.frames.push(CallFrame::new(function, 0, 0));
+      self.run()
+    }
+  }
 
   #[test]
   fn test_vm_negate_and_add() {
@@ -250,7 +298,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Number(-6.0)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Number(-6.0)));
   }
 
   #[test]
@@ -263,7 +311,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Number(4.0)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Number(4.0)));
   }
 
   #[test]
@@ -276,7 +324,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Number(12.0)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Number(12.0)));
   }
 
   #[test]
@@ -289,7 +337,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Number(7.0)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Number(7.0)));
   }
 
   #[test]
@@ -302,7 +350,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Number(5.0)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Number(5.0)));
   }
 
   #[test]
@@ -315,7 +363,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(false)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Boolean(false)));
   }
 
   #[test]
@@ -329,7 +377,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(true)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Boolean(true)));
   }
 
   #[test]
@@ -343,7 +391,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(true)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Boolean(true)));
   }
 
   #[test]
@@ -357,7 +405,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(false)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Boolean(false)));
   }
 
   #[test]
@@ -372,7 +420,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(true)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Boolean(true)));
   }
 
   #[test]
@@ -387,7 +435,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(false)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Boolean(false)));
   }
 
   #[test]
@@ -409,7 +457,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(true)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Boolean(true)));
   }
 
   #[test]
@@ -422,7 +470,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(true)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Boolean(true)));
   }
 
   #[test]
@@ -435,7 +483,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(true)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Boolean(true)));
   }
 
   #[test]
@@ -450,7 +498,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(true)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Boolean(true)));
   }
 
   #[test]
@@ -464,7 +512,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(false)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Boolean(false)));
   }
 
   #[test]
@@ -477,7 +525,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(true)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Boolean(true)));
   }
 
   #[test]
@@ -490,7 +538,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::Boolean(false)));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::Boolean(false)));
   }
 
   #[test]
@@ -504,7 +552,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Ok(Value::string("hello, world!")));
+    assert_eq!(vm.run_test_chunk(chunk), Ok(Value::string("hello, world!")));
   }
 
   #[test]
@@ -516,7 +564,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+    assert_eq!(vm.run_test_chunk(chunk), Err(InterpretError::RuntimeError));
   }
 
   #[test]
@@ -528,7 +576,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+    assert_eq!(vm.run_test_chunk(chunk), Err(InterpretError::RuntimeError));
   }
 
   #[test]
@@ -540,7 +588,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+    assert_eq!(vm.run_test_chunk(chunk), Err(InterpretError::RuntimeError));
   }
 
   #[test]
@@ -553,7 +601,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+    assert_eq!(vm.run_test_chunk(chunk), Err(InterpretError::RuntimeError));
   }
 
   #[test]
@@ -566,7 +614,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+    assert_eq!(vm.run_test_chunk(chunk), Err(InterpretError::RuntimeError));
   }
 
   #[test]
@@ -579,7 +627,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+    assert_eq!(vm.run_test_chunk(chunk), Err(InterpretError::RuntimeError));
   }
 
   #[test]
@@ -592,7 +640,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+    assert_eq!(vm.run_test_chunk(chunk), Err(InterpretError::RuntimeError));
   }
 
   #[test]
@@ -605,7 +653,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+    assert_eq!(vm.run_test_chunk(chunk), Err(InterpretError::RuntimeError));
   }
 
   #[test]
@@ -618,7 +666,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+    assert_eq!(vm.run_test_chunk(chunk), Err(InterpretError::RuntimeError));
   }
 
   #[test]
@@ -631,7 +679,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+    assert_eq!(vm.run_test_chunk(chunk), Err(InterpretError::RuntimeError));
   }
 
   #[test]
@@ -644,7 +692,7 @@ mod test {
       .emit_op(OpCode::Return, 1);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run_chunk(chunk), Err(InterpretError::RuntimeError));
+    assert_eq!(vm.run_test_chunk(chunk), Err(InterpretError::RuntimeError));
     assert_eq!(vm.stack, [] as [Value; 0]);
   }
 }

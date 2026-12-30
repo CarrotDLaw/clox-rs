@@ -158,12 +158,18 @@ impl<'src> Compiler<'src> {
   };
 
   pub fn new(source: &'src str) -> Self {
+    let locals = {
+      let mut v = Vec::with_capacity(usize::from(u8::MAX) + 1);
+      v.push(Local::new("", Some(0)));
+      v
+    };
+
     Self {
       scanner: Scanner::new(source),
       parser: Parser::default(),
       function: Function::new(),
       string_constants: HashMap::new(),
-      locals: Vec::from([Local::new("", Some(0))]),
+      locals,
       scope_depth: 0,
       innermost_loop_start: None,
       innermost_loop_scope_depth: 0,

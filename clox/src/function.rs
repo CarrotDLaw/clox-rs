@@ -4,7 +4,7 @@ use crate::chunk::Chunk;
 
 const SCRIPT_FUNCTION_NAME: &str = "<script>";
 
-#[derive(Clone, Debug, PartialEq, PartialOrd)]
+#[derive(Clone, Debug)]
 pub struct Function {
   arity: usize,
   chunk: Chunk,
